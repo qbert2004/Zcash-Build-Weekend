@@ -39,7 +39,7 @@ Accepting cryptocurrency payments requires merchants to manually calculate excha
 5. A ZIP-321 payment URI and QR code are generated with an encoded memo.
 6. Merchant shares the checkout link with the customer.
 7. Customer scans the QR code with their Zcash wallet and pays.
-8. Payment is detected (simulated in testnet demo; production would use viewing key monitoring).
+8. The zecd wallet reports the payment. The invoice becomes paid once the full amount has 3 confirmations (about 1-2 minutes).
 9. AI generates a receipt confirming the private payment.
 
 ## Zcash Integration
@@ -49,12 +49,14 @@ Accepting cryptocurrency payments requires merchants to manually calculate excha
 - **Privacy**: Shielded transactions keep payment amounts and parties private — critical for small merchants who don't want to expose their revenue on a public ledger.
 - **Low fees**: Zcash transaction fees are negligible compared to card processing fees.
 - **ZIP-321 standard**: Universal payment request format works across wallets.
-- **Memo field**: Encodes invoice identifiers directly in the payment for automatic reconciliation.
+- **Fresh shielded addresses**: Every invoice gets its own address, so a payment is matched to its invoice without asking who paid.
+- **Memo field**: Carries the invoice number, readable only by the customer and the merchant.
 
 ### Tools and libraries used
 
 | Tool | Purpose |
 |------|---------|
+| [zecd](https://zecd.org) | Testnet wallet server: creates addresses and reports received payments |
 | [ZIP-321](https://zips.z.cash/zip-0321) | Payment request URI format |
 | [Overpay Inference API](https://overpay.com/docs/services/inference) | AI text generation (invoice parsing, receipt generation) |
 | [CoinGecko API](https://www.coingecko.com/en/api) | ZEC/KZT exchange rate |
@@ -73,13 +75,14 @@ Accepting cryptocurrency payments requires merchants to manually calculate excha
 | Memo delivery in shielded transactions | **Zcash protocol** |
 | Invoice parsing from natural language | **Application (Overpay AI)** |
 | KZT → ZEC conversion accuracy | **Application (CoinGecko rate)** |
-| Payment detection and matching | **Application (viewing key, simulated in demo)** |
+| Payment detection and matching | **Application (zecd wallet, testnet)** |
 | Service fee calculation | **Application** |
 
 ### Privacy
 
 - Payment amounts and parties are shielded by Zcash when using shielded addresses.
-- The merchant's viewing key would be used to detect payments without exposing spending authority.
+- The zecd wallet runs on the merchant's machine and holds the spending key. The app talks to it over localhost with a password.
+- The wallet reads the chain through a public lightwalletd server (testnet.zec.rocks), which sees the wallet's IP address and the transactions it requests.
 - No customer personal data is collected or stored.
 - Invoice data is stored locally in SQLite — only the merchant's server holds it.
 - The Overpay API receives only the natural language description for parsing (no customer data).
@@ -90,12 +93,14 @@ Accepting cryptocurrency payments requires merchants to manually calculate excha
 
 - Python 3.11+
 - An [Overpay](https://overpay.com) account with API key and credits (loaded via ZEC)
-- A Zcash testnet wallet address (optional, placeholder used if not set)
+- For real testnet payments: Linux or Windows with WSL, and [zecd](https://github.com/zecrocks/zecd/releases) 0.11.0-rc1 or newer
+- To try the interface without a wallet, only Python is needed (see Demo mode)
 
 ### Setup
 
 ```bash
-cd zecpay-ai
+git clone https://github.com/qbert2004/Zcash-Build-Weekend
+cd Zcash-Build-Weekend
 
 # Create virtual environment
 python -m venv .venv
@@ -110,18 +115,29 @@ pip install -r requirements.txt
 
 # Configure
 cp .env.example .env
-# Edit .env with your Overpay token and Zcash address
+# Edit .env with your Overpay token and a wallet password
 ```
 
 ### Configuration (`.env`)
 
 ```
 OVERPAY_TOKEN=your_overpay_api_token_here
-ZEC_MERCHANT_ADDRESS=your_zcash_testnet_address
-ZEC_NETWORK=testnet
+ZECD_RPC_PASSWORD=any_long_random_password
 ```
 
 **Important:** Never commit your `.env` file or expose your API keys.
+
+### Wallet (testnet)
+
+1. Put the `zecd` binary in `~/zecpay-wallet` (on Windows, inside WSL).
+2. Create the wallet once: `bash scripts/wallet.sh init`. The seed phrase is saved to `~/zecpay-wallet/seed-backup.txt`.
+3. Start it and leave it running: `bash scripts/wallet.sh`
+
+The merchant wallet does not need any funds to receive payments. Customers can get free TAZ from the [Valar faucet](https://faucet.testnet.valargroup.dev).
+
+### Demo mode (no wallet)
+
+Set `DEMO_MODE=1` in `.env`. Payments are then simulated with a button, and the receipt says so.
 
 ### Run
 
@@ -136,7 +152,6 @@ Open http://localhost:8000 in your browser.
 ### Automated tests
 
 ```bash
-cd zecpay-ai
 pip install pytest
 pytest tests/ -v
 ```
@@ -148,7 +163,7 @@ pytest tests/ -v
 3. Enter a sale description: `2 cappuccinos at 1200 KZT each and 1 croissant at 800 KZT`.
 4. Verify that AI parsed items correctly with KZT prices.
 5. Click "Open Checkout Page" — verify QR code and ZIP-321 URI are generated.
-6. Click "Simulate Payment Received" — verify receipt is generated.
+6. Pay from a testnet wallet. The page shows the confirmations and then opens the receipt with the transaction ID. (In demo mode, click "Simulate payment".)
 7. Return to dashboard — verify invoice status is "paid".
 
 ### Expected results
@@ -160,7 +175,9 @@ pytest tests/ -v
 
 ## Limitations
 
-- **Payment detection is simulated**: The testnet demo uses a manual "Simulate Payment" button. Production implementation would use viewing key monitoring via `lightwalletd` or similar.
+- **Testnet only**: The app refuses to use a mainnet wallet. The code is unaudited.
+- **Late payments**: Invoices do not expire, so a late payment is accepted at the old exchange rate.
+- **No login**: Anyone who can open the site can see and create invoices. Run it on localhost only.
 - **Exchange rate**: Uses CoinGecko free API; falls back to a hardcoded estimate if the API is unavailable. Not suitable for high-precision financial settlement.
 - **Single merchant**: The prototype serves one merchant. Multi-tenant support would require authentication.
 - **No refund flow**: Refund functionality is not implemented.

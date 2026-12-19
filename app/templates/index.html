@@ -15,11 +15,12 @@
     </div>
     {% endif %}
 
-    {% if not has_address %}
-    <div class="alert alert-warning">
-        <strong>Setup needed:</strong> Set <code>ZEC_MERCHANT_ADDRESS</code> in your <code>.env</code> file.
-        Use a testnet wallet like <a href="https://zingolabs.org/zingo/" target="_blank">Zingo</a> to get a TAZ address.
-    </div>
+    {% if wallet_error %}
+    <div class="alert alert-warning"><strong>Wallet unavailable:</strong> payment statuses below may be out of date. Check that zecd is running.</div>
+    {% endif %}
+
+    {% if demo_mode %}
+    <div class="alert alert-warning"><strong>Demo mode:</strong> payments are simulated. Nothing is sent or received on Zcash.</div>
     {% endif %}
 
     <div class="stats-row">

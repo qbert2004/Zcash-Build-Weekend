@@ -42,8 +42,8 @@ async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKE
         if resp.status_code not in (200, 201):
             raise OverpayError(f"Order placement failed: {resp.status_code} {resp.text}")
 
-        order = resp.json()
-        order_id = order.get("id") or order.get("order", {}).get("id")
+        order = _order(resp.json())
+        order_id = order.get("id")
         if not order_id:
             raise OverpayError(f"No order id in response: {order}")
 
@@ -59,12 +59,17 @@ async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKE
             )
             if poll.status_code != 200:
                 continue
-            data = poll.json()
+            data = _order(poll.json())
             delivered = data.get("delivered_content")
             if delivered:
                 return _parse_delivery(delivered)
 
         raise OverpayError("Inference timed out after 60 seconds")
+
+
+def _order(body: dict[str, Any]) -> dict[str, Any]:
+    """The API wraps the order in "data"."""
+    return body.get("data", body)
 
 
 def _parse_delivery(delivered: Any) -> dict[str, Any]:

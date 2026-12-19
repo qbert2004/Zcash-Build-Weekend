@@ -18,6 +18,7 @@
             <div class="amount-note">Includes {{ "0.5" }}% service fee</div>
         </div>
 
+        {% if not demo_mode %}
         <div class="qr-section">
             <img src="{{ invoice.qr_code }}" alt="Zcash Payment QR Code" class="qr-code">
             <p class="qr-hint">Scan with your Zcash wallet</p>
@@ -30,6 +31,7 @@
                 <button class="btn btn-sm" onclick="copyUri()">Copy</button>
             </div>
         </div>
+        {% endif %}
 
         <div class="line-items-summary">
             <h3>Items</h3>
@@ -46,11 +48,14 @@
             are not visible on the public blockchain. Only the merchant can verify payment using their viewing key.
         </div>
 
+        {% if demo_mode %}
         <form method="POST" action="/invoice/{{ invoice.id }}/pay" class="demo-pay">
-            <p class="demo-label">Testnet Demo</p>
-            <button type="submit" class="btn btn-success btn-large">Simulate Payment Received</button>
-            <small>In production, payment is detected automatically via viewing key monitoring.</small>
+            <p class="demo-label">Demo mode: no Zcash payment is made</p>
+            <button type="submit" class="btn btn-success btn-large">Simulate payment</button>
         </form>
+        {% else %}
+        <div class="alert alert-warning" id="payment-status" role="status">Waiting for your payment&hellip;</div>
+        {% endif %}
 
         {% endif %}
     </div>
@@ -58,6 +63,26 @@
 {% endblock %}
 {% block scripts %}
 <script>
+const statusBox = document.getElementById('payment-status');
+
+async function checkPayment() {
+    try {
+        const response = await fetch('/api/invoice/{{ invoice.id }}/payment');
+        const payment = await response.json();
+        if (!response.ok) throw new Error(payment.error);
+        if (payment.status === 'paid') { location.href = '/receipt/{{ invoice.id }}'; return; }
+        statusBox.textContent = {
+            waiting: 'Waiting for your payment…',
+            underpaid: `Received ${payment.received} ZEC, which is less than the invoice. Please send the rest to the same address.`,
+            confirming: `Payment received. Confirmations: ${payment.confirmations} of ${payment.required_confirmations}.`,
+        }[payment.status];
+    } catch (error) {
+        statusBox.textContent = `${error.message} Still checking…`;
+    }
+    setTimeout(checkPayment, 5000);
+}
+if (statusBox) checkPayment();
+
 function copyUri() {
     const input = document.getElementById('payment-uri');
     input.select();

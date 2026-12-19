@@ -42,9 +42,11 @@ class InvoiceData(BaseModel):
     payment_uri: str
     qr_code: str
     memo: str
+    address: str
     status: InvoiceStatus = InvoiceStatus.PENDING
     created_at: str = ""
     paid_at: Optional[str] = None
+    txid: Optional[str] = None  # None on a paid invoice means the payment was simulated
     ai_cost_cents: float = 0.0
 
 

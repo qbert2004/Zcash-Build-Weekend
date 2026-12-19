@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS invoices (
     status TEXT NOT NULL DEFAULT 'pending',
     created_at TEXT NOT NULL,
     paid_at TEXT,
-    ai_cost_cents REAL DEFAULT 0
+    ai_cost_cents REAL DEFAULT 0,
+    address TEXT NOT NULL DEFAULT '',
+    txid TEXT
 )
 """
 
@@ -36,6 +38,12 @@ CREATE TABLE IF NOT EXISTS invoices (
 async def init_db() -> None:
     async with aiosqlite.connect(DATABASE_PATH) as db:
         await db.execute(_CREATE_TABLE)
+        # Databases created before real payments were added lack these columns.
+        columns = {row[1] for row in await db.execute_fetchall("PRAGMA table_info(invoices)")}
+        if "address" not in columns:
+            await db.execute("ALTER TABLE invoices ADD COLUMN address TEXT NOT NULL DEFAULT ''")
+        if "txid" not in columns:
+            await db.execute("ALTER TABLE invoices ADD COLUMN txid TEXT")
         await db.commit()
 
 
@@ -48,15 +56,15 @@ async def save_invoice(invoice: InvoiceData) -> None:
             """INSERT INTO invoices
                (id, merchant_name, customer_name, items_json, total_kzt, total_zec,
                 zec_kzt_rate, service_fee_zec, payment_zec, payment_uri, qr_code,
-                memo, status, created_at, ai_cost_cents)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                memo, status, created_at, ai_cost_cents, address)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 invoice.id, invoice.merchant_name, invoice.customer_name,
                 items_json, str(invoice.total_kzt), str(invoice.total_zec),
                 str(invoice.zec_kzt_rate), str(invoice.service_fee_zec),
                 str(invoice.payment_zec), invoice.payment_uri, invoice.qr_code,
                 invoice.memo, invoice.status.value, invoice.created_at,
-                invoice.ai_cost_cents,
+                invoice.ai_cost_cents, invoice.address,
             ),
         )
         await db.commit()
@@ -93,12 +101,22 @@ async def list_invoices(limit: int = 50) -> list[InvoiceListItem]:
         ]
 
 
-async def update_invoice_status(invoice_id: str, status: InvoiceStatus) -> None:
+async def list_pending() -> list[InvoiceData]:
     async with aiosqlite.connect(DATABASE_PATH) as db:
-        paid_at = datetime.now(timezone.utc).isoformat() if status == InvoiceStatus.PAID else None
+        db.row_factory = aiosqlite.Row
+        rows = await db.execute_fetchall(
+            "SELECT * FROM invoices WHERE status = ?", (InvoiceStatus.PENDING.value,)
+        )
+        return [_row_to_invoice(row) for row in rows]
+
+
+async def mark_paid(invoice_id: str, txid: str | None) -> None:
+    """Record the payment once. Later calls keep the original time and txid."""
+    async with aiosqlite.connect(DATABASE_PATH) as db:
         await db.execute(
-            "UPDATE invoices SET status = ?, paid_at = ? WHERE id = ?",
-            (status.value, paid_at, invoice_id),
+            "UPDATE invoices SET status = ?, paid_at = ?, txid = ? WHERE id = ? AND status = ?",
+            (InvoiceStatus.PAID.value, datetime.now(timezone.utc).isoformat(), txid,
+             invoice_id, InvoiceStatus.PENDING.value),
         )
         await db.commit()
 
@@ -126,6 +144,8 @@ def _row_to_invoice(row) -> InvoiceData:
         payment_uri=row["payment_uri"],
         qr_code=row["qr_code"],
         memo=row["memo"],
+        address=row["address"],
+        txid=row["txid"],
         status=InvoiceStatus(row["status"]),
         created_at=row["created_at"],
         paid_at=row["paid_at"],

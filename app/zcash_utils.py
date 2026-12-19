@@ -14,13 +14,14 @@ import qrcode.constants
 
 
 def generate_invoice_memo(invoice_id: str, merchant_name: str = "ZecPay AI") -> str:
-    """Human-readable memo for a payment."""
-    return f"ZecPay Invoice #{invoice_id} | {merchant_name}"
+    """Human-readable memo for a payment, cut to the 512 bytes a Zcash memo can hold."""
+    memo = f"ZecPay Invoice #{invoice_id} | {merchant_name}"
+    return memo.encode("utf-8")[:512].decode("utf-8", errors="ignore")
 
 
 def encode_memo_base64(memo: str) -> str:
-    """Encode a UTF-8 memo as base64 for ZIP-321 URI."""
-    return base64.b64encode(memo.encode("utf-8")).decode("ascii")
+    """Encode a UTF-8 memo as ZIP-321 requires: base64url without padding."""
+    return base64.urlsafe_b64encode(memo.encode("utf-8")).decode("ascii").rstrip("=")
 
 
 def build_zip321_uri(
@@ -89,8 +90,5 @@ def validate_zcash_address(address: str) -> bool:
         return True
     # Testnet unified
     if address.startswith("utest1") and len(address) > 50:
-        return True
-    # Accept any long alphanumeric string as a possible address
-    if len(address) > 30 and re.match(r"^[a-zA-Z0-9]+$", address):
         return True
     return False
