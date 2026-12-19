@@ -21,10 +21,11 @@ from fastapi.templating import Jinja2Templates
 _APP_DIR = Path(__file__).resolve().parent
 
 from app import database as db
-from app import payments, zecd_client
-from app.ai_service import parse_invoice_description, generate_receipt_text
+from app import overpay_client, payments, zecd_client
+from app.ai_service import _fallback_parse, generate_receipt_text, parse_invoice_description
 from app.config import (
-    DEMO_MODE, INVOICE_TTL_MINUTES, OVERPAY_TOKEN, PAYMENT_POLL_SECONDS, SERVICE_FEE_PERCENT,
+    AI_PACK_INVOICES, AI_PACK_PRICE_ZEC, AI_TRIAL_INVOICES, DEMO_MODE, INVOICE_TTL_MINUTES,
+    OVERPAY_TOKEN, PAYMENT_POLL_SECONDS, ZECD_ZECPAY_WALLET,
 )
 from app.exchange import get_zec_kzt_rate, kzt_to_zec
 from app.models import CreateInvoiceRequest, InvoiceData, InvoiceStatus, LineItem
@@ -50,8 +51,10 @@ async def _watch_payments() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.init_db()
+    overpay_client.charge_listeners.append(db.record_ai_spend)
     watcher = asyncio.create_task(_watch_payments()) if PAYMENT_POLL_SECONDS else None
     yield
+    overpay_client.charge_listeners.remove(db.record_ai_spend)
     if watcher:
         watcher.cancel()
         with suppress(asyncio.CancelledError):
@@ -101,6 +104,11 @@ async def index(request: Request):
         "invoices": invoices,
         "has_token": bool(OVERPAY_TOKEN),
         "wallet_error": wallet_error,
+        "account": await db.ai_account(AI_TRIAL_INVOICES),
+        "packs": await db.list_invoices(kind="ai_pack", limit=10),
+        "pack_invoices": AI_PACK_INVOICES,
+        "pack_price_zec": AI_PACK_PRICE_ZEC,
+        "packs_on_sale": bool(ZECD_ZECPAY_WALLET),
     })
 
 
@@ -118,27 +126,42 @@ async def create_invoice(
 ):
     # Ask the wallet first: if it is down, fail before spending AI credits.
     address = await _new_address()
-    items, ai_cost = await parse_invoice_description(description)
-    invoice = await _issue_invoice(address, items, merchant_name, customer_name or None, ai_cost)
+    if (await db.ai_account(AI_TRIAL_INVOICES)).left > 0:
+        items, ai_cost = await parse_invoice_description(description)
+    else:
+        # No AI invoices left: the simple parser is free, and the merchant is told why.
+        items, ai_cost = _fallback_parse(description), 0.0
+    invoice = await _issue_invoice(
+        address, items, merchant_name, customer_name or None, ai_cost=ai_cost, ai_used=ai_cost > 0,
+    )
     return RedirectResponse(url=f"/invoice/{invoice.id}", status_code=303)
 
 
-async def _new_address() -> str:
-    return _DEMO_ADDRESS if DEMO_MODE else await zecd_client.new_address()
+async def _new_address(wallet: str | None = None) -> str:
+    if DEMO_MODE:
+        return _DEMO_ADDRESS
+    return await (zecd_client.new_address(wallet) if wallet else zecd_client.new_address())
 
 
 async def _issue_invoice(
-    address: str, items: list[LineItem], merchant_name: str, customer_name: str | None, ai_cost: float,
+    address: str,
+    items: list[LineItem],
+    merchant_name: str,
+    customer_name: str | None,
+    *,
+    ai_cost: float = 0.0,
+    ai_used: bool = False,
+    kind: str = "sale",
+    pack_invoices: int = 0,
+    zec_kzt_rate: Decimal | None = None,
 ) -> InvoiceData:
     """Price the items at today's rate, hold that rate for INVOICE_TTL_MINUTES, and save."""
     total_kzt = sum(item.unit_price_kzt * item.quantity for item in items)
-
-    zec_kzt_rate = await get_zec_kzt_rate()
-    total_zec = kzt_to_zec(total_kzt, zec_kzt_rate)
-
-    fee_pct = Decimal(str(SERVICE_FEE_PERCENT)) / Decimal("100")
-    service_fee_zec = (total_zec * fee_pct).quantize(Decimal("0.00000001"))
-    payment_zec = total_zec + service_fee_zec
+    zec_kzt_rate = zec_kzt_rate or await get_zec_kzt_rate()
+    if kind == "ai_pack":
+        payment_zec = AI_PACK_PRICE_ZEC  # priced in ZEC; the tenge amount is only shown
+    else:
+        payment_zec = kzt_to_zec(total_kzt, zec_kzt_rate)
 
     invoice_id = generate_invoice_id()
     memo = generate_invoice_memo(invoice_id, merchant_name)
@@ -159,9 +182,8 @@ async def _issue_invoice(
         customer_name=customer_name,
         items=items,
         total_kzt=total_kzt,
-        total_zec=total_zec,
+        total_zec=payment_zec,
         zec_kzt_rate=zec_kzt_rate,
-        service_fee_zec=service_fee_zec,
         payment_zec=payment_zec,
         payment_uri=payment_uri,
         qr_code=qr_code,
@@ -171,9 +193,35 @@ async def _issue_invoice(
         created_at=created_at.isoformat(),
         expires_at=(created_at + timedelta(minutes=INVOICE_TTL_MINUTES)).isoformat(),
         ai_cost_cents=ai_cost,
+        kind=kind,
+        ai_used=ai_used,
+        pack_invoices=pack_invoices,
     )
     await db.save_invoice(invoice)
     return invoice
+
+
+async def _issue_ai_pack() -> InvoiceData:
+    """An invoice from ZecPay to the merchant, paid to ZecPay's wallet through this checkout."""
+    address = await _new_address(ZECD_ZECPAY_WALLET)
+    rate = await get_zec_kzt_rate()
+    item = LineItem(
+        description=f"ZecPay AI invoice pack: {AI_PACK_INVOICES} invoices parsed by AI",
+        quantity=1,
+        unit_price_kzt=(AI_PACK_PRICE_ZEC * rate).quantize(Decimal("0.01")),
+    )
+    return await _issue_invoice(
+        address, [item], "ZecPay AI", None, kind="ai_pack",
+        pack_invoices=AI_PACK_INVOICES, zec_kzt_rate=rate,
+    )
+
+
+@app.post("/ai-pack/buy")
+async def buy_ai_pack(request: Request):
+    if not ZECD_ZECPAY_WALLET:
+        return _render(request, "error.html", {"message": "AI invoice packs are not on sale here."}, status_code=404)
+    invoice = await _issue_ai_pack()
+    return RedirectResponse(url=f"/checkout/{invoice.id}", status_code=303)
 
 
 def _is_expired(invoice: InvoiceData) -> bool:
@@ -192,9 +240,12 @@ async def renew_invoice(request: Request, invoice_id: str):
         return _render(request, "error.html", {"message": "Invoice not found"}, status_code=404)
     if not _is_expired(invoice):
         return RedirectResponse(url=f"/invoice/{invoice_id}", status_code=303)
-    renewed = await _issue_invoice(
-        await _new_address(), invoice.items, invoice.merchant_name, invoice.customer_name, 0.0,
-    )
+    if invoice.kind == "ai_pack":
+        renewed = await _issue_ai_pack()
+    else:
+        renewed = await _issue_invoice(
+            await _new_address(), invoice.items, invoice.merchant_name, invoice.customer_name,
+        )
     return RedirectResponse(url=f"/invoice/{renewed.id}", status_code=303)
 
 
@@ -239,20 +290,32 @@ async def receipt(request: Request, invoice_id: str):
     if invoice.status != InvoiceStatus.PAID:
         return RedirectResponse(url=f"/checkout/{invoice_id}", status_code=303)
 
-    receipt_text = await generate_receipt_text(
-        invoice_id=invoice.id,
-        merchant_name=invoice.merchant_name,
-        items=invoice.items,
-        total_kzt=invoice.total_kzt,
-        total_zec=invoice.total_zec,
-        fee_zec=invoice.service_fee_zec,
-        payment_zec=invoice.payment_zec,
-    )
+    receipt_text = invoice.receipt_text
+    if not receipt_text:
+        receipt_text = await _write_receipt(invoice)
+        await db.save_receipt_text(invoice.id, receipt_text)
 
     return _render(request, "receipt.html", {
         "invoice": invoice,
         "receipt_text": receipt_text,
     })
+
+
+async def _write_receipt(invoice: InvoiceData) -> str:
+    """Written once and saved. Only an invoice that used an AI invoice gets an AI receipt."""
+    if invoice.kind == "ai_pack":
+        return (f"Thank you! {invoice.pack_invoices} AI invoices were added to your ZecPay account. "
+                "You paid ZecPay directly in Zcash.")
+    if not invoice.ai_used:
+        return f"Payment of {invoice.payment_zec} ZEC received for invoice #{invoice.id}. Thank you!"
+    return await generate_receipt_text(
+        invoice_id=invoice.id,
+        merchant_name=invoice.merchant_name,
+        items=invoice.items,
+        total_kzt=invoice.total_kzt,
+        total_zec=invoice.total_zec,
+        payment_zec=invoice.payment_zec,
+    )
 
 
 @app.get("/api/invoice/{invoice_id}")

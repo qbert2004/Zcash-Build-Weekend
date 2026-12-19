@@ -69,14 +69,6 @@
                 <span>Exchange Rate:</span>
                 <span>1 ZEC = {{ "%.2f" | format(invoice.zec_kzt_rate|float) }} KZT</span>
             </div>
-            <div class="detail-row">
-                <span>Subtotal (ZEC):</span>
-                <span>{{ "%.8f" | format(invoice.total_zec|float) }} ZEC</span>
-            </div>
-            <div class="detail-row">
-                <span>Service Fee ({{ "0.5" }}%):</span>
-                <span>{{ "%.8f" | format(invoice.service_fee_zec|float) }} ZEC</span>
-            </div>
             <div class="detail-row total">
                 <span>Total Payment:</span>
                 <span>{{ "%.8f" | format(invoice.payment_zec|float) }} ZEC</span>
@@ -89,6 +81,9 @@
         <a href="/" class="btn btn-outline">Back to Dashboard</a>
     </div>
 
+    {% if invoice.kind == "sale" and not invoice.ai_used %}
+    <p class="small">Parsed without AI: no AI invoices were left, or the AI was unavailable. Check the items.</p>
+    {% endif %}
     {% if invoice.ai_cost_cents > 0 %}
     <p class="small ai-cost">AI inference cost: ${{ "%.4f" | format(invoice.ai_cost_cents / 100) }}</p>
     {% endif %}

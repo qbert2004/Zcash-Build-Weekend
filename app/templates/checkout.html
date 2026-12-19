@@ -15,7 +15,9 @@
         <div class="checkout-amount">
             <div class="amount-kzt">{{ "%.2f" | format(invoice.total_kzt|float) }} ₸</div>
             <div class="amount-zec">{{ "%.8f" | format(invoice.payment_zec|float) }} ZEC</div>
-            <div class="amount-note">Includes {{ "0.5" }}% service fee</div>
+            {% if invoice.kind == "ai_pack" %}
+            <div class="amount-note">Paid to ZecPay's own wallet, not to the shop</div>
+            {% endif %}
         </div>
 
         {% if expired %}

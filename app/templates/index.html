@@ -38,6 +38,53 @@
         </div>
     </div>
 
+    <h2>AI invoices</h2>
+    <div class="stats-row">
+        <div class="stat-card">
+            <span class="stat-value">{{ account.left }}</span>
+            <span class="stat-label">AI invoices left</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-value">{{ "%.4f" | format(account.earned_zec|float) }} ZEC</span>
+            <span class="stat-label">Earned by ZecPay</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-value">${{ "%.4f" | format(account.spent_cents / 100) }}</span>
+            <span class="stat-label">Spent on AI ({{ account.ai_orders }} Overpay orders)</span>
+        </div>
+    </div>
+    <p class="small">
+        Each invoice parsed by AI uses one AI invoice ({{ account.trial }} free to try).
+        More come in packs of {{ pack_invoices }} for {{ pack_price_zec }} ZEC, paid in Zcash to ZecPay's own wallet
+        through this same checkout. ZecPay pays Overpay for the AI from that income.
+        {% if account.used %}Average AI cost so far: ${{ "%.5f" | format(account.spent_cents / 100 / account.used) }} per AI invoice;
+        a pack charges {{ "%.6f" | format((pack_price_zec / pack_invoices)|float) }} ZEC each.{% endif %}
+        <strong>Testnet model:</strong> packs are paid in TAZ, which has no value, so "earned" is not real income yet.
+    </p>
+    {% if packs_on_sale %}
+    <form method="POST" action="/ai-pack/buy" class="actions-row">
+        <button type="submit" class="btn btn-primary">Buy {{ pack_invoices }} AI invoices for {{ pack_price_zec }} ZEC</button>
+    </form>
+    {% endif %}
+    {% if packs %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Pack invoice #</th><th>Amount (ZEC)</th><th>Status</th><th>Created</th><th></th></tr></thead>
+            <tbody>
+                {% for pack in packs %}
+                <tr>
+                    <td><a href="/invoice/{{ pack.id }}">{{ pack.id }}</a></td>
+                    <td>{{ "%.8f" | format(pack.payment_zec|float) }}</td>
+                    <td><span class="badge badge-{{ pack.status.value }}">{{ pack.status.value }}</span></td>
+                    <td>{{ pack.created_at[:16] }}</td>
+                    <td><a href="/checkout/{{ pack.id }}" class="btn btn-sm btn-outline">Checkout</a></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
     {% if invoices %}
     <h2>Recent Invoices</h2>
     <div class="table-wrap">

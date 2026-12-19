@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import asyncio
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import httpx
 
@@ -17,6 +17,10 @@ from app.config import OVERPAY_BASE_URL, OVERPAY_TOKEN, OVERPAY_INFERENCE_LISTIN
 
 class OverpayError(Exception):
     pass
+
+
+# Called with what each finished order cost (US cents), so the app can show what it spent on AI.
+charge_listeners: list[Callable[[float], Awaitable[None]]] = []
 
 
 async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKEN) -> dict[str, Any]:
@@ -49,7 +53,7 @@ async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKE
 
         delivered = order.get("delivered_content")
         if delivered:
-            return _parse_delivery(delivered)
+            return await _delivered(delivered)
 
         for _ in range(30):
             await asyncio.sleep(2)
@@ -62,9 +66,16 @@ async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKE
             data = _order(poll.json())
             delivered = data.get("delivered_content")
             if delivered:
-                return _parse_delivery(delivered)
+                return await _delivered(delivered)
 
         raise OverpayError("Inference timed out after 60 seconds")
+
+
+async def _delivered(delivered: Any) -> dict[str, Any]:
+    result = _parse_delivery(delivered)
+    for listener in charge_listeners:
+        await listener(result["cost"] or 0)
+    return result
 
 
 def _order(body: dict[str, Any]) -> dict[str, Any]:

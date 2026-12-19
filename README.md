@@ -28,14 +28,16 @@ Accepting cryptocurrency payments requires merchants to manually calculate excha
 - **Merchant dashboard**: View, manage, and track all invoices with status (pending/paid).
 - **Customer checkout page**: Clean QR-code payment page with privacy notice.
 - **AI-generated receipts**: After payment confirmation, an AI generates a human-readable receipt.
-- **Self-sustaining model**: The service charges a small fee (0.5%) per invoice that can cover AI inference costs — the AI pays for itself in ZEC.
+- **ZecPay earns in ZEC to pay for its AI**: the merchant buys packs of AI invoices (100 for 0.01 ZEC) through the same checkout. Each invoice parsed by AI uses one. Packs are paid to ZecPay's own wallet, not the merchant's, and the dashboard shows ZEC earned next to what was spent on AI. On testnet this is a model only: see [How ZecPay pays for its AI](#how-zecpay-pays-for-its-ai).
+- **Invoices expire**: the exchange rate is held for 15 minutes; late payments are shown to the merchant, never accepted silently.
+- **Watch-only website**: the site works from viewing keys and cannot spend.
 
 ### How the main use case works
 
 1. Merchant visits the dashboard and clicks "New Invoice".
 2. Merchant describes the sale in natural language (any language, any format).
 3. AI (Overpay inference API → DeepSeek Flash) parses the description into structured line items.
-4. System converts KZT total to ZEC at the current exchange rate, adds a 0.5% service fee.
+4. System converts the KZT total to ZEC at the current exchange rate. There is no fee on sales: the merchant pays for AI with AI invoice packs instead.
 5. A ZIP-321 payment URI and QR code are generated with an encoded memo.
 6. Merchant shares the checkout link with the customer.
 7. Customer scans the QR code with their Zcash wallet and pays.
@@ -77,7 +79,7 @@ Accepting cryptocurrency payments requires merchants to manually calculate excha
 | KZT → ZEC conversion accuracy | **Application (CoinGecko rate)** |
 | Payment detection and matching | **Application (zecd wallet, testnet)** |
 | The website cannot spend the merchant's funds | **Zcash viewing keys** (the site's wallet holds only a UFVK) + **application** (refuses a spending wallet) |
-| Service fee calculation | **Application** |
+| AI invoice packs: credit counting, ZEC earned, AI spent | **Application** (pack payments detected by ZecPay's watch-only wallet) |
 
 ### Privacy
 
@@ -89,6 +91,22 @@ Accepting cryptocurrency payments requires merchants to manually calculate excha
 - No customer personal data is collected or stored.
 - Invoice data is stored locally in SQLite — only the merchant's server holds it.
 - The Overpay API receives only the natural language description for parsing (no customer data).
+
+## How ZecPay pays for its AI
+
+Overpay charges for every AI call. ZecPay covers that from ZEC its users pay it:
+
+1. A new shop gets 3 AI invoices to try (`AI_TRIAL_INVOICES`).
+2. After that, it buys a pack: **100 AI invoices for 0.01 ZEC** (`AI_PACK_INVOICES`, `AI_PACK_PRICE_ZEC`). "Buy" on the dashboard opens a normal ZecPay checkout, but the address comes from **ZecPay's own wallet** (`ZECD_ZECPAY_WALLET`), not the shop's. A payment that reaches the shop's wallet buys nothing.
+3. Each invoice parsed by AI uses one AI invoice. Its receipt is written by AI once and saved, so viewing it again costs nothing. With no AI invoices left, the shop can still bill: the free simple parser is used and the invoice says so.
+4. The app records the cost Overpay reports for every AI order (`charged_cents`). The dashboard shows **ZEC earned by ZecPay**, **dollars spent on AI**, and the average AI cost per AI invoice.
+
+Does it cover the cost? One AI invoice is 1-2 Overpay calls (parsing, and later the receipt), measured at roughly $0.0001-0.0004 each, so at most about $0.0008. A pack charges 0.0001 ZEC per AI invoice, which covers that whenever ZEC is above $8.
+
+**What is real and what is not:**
+- Real, tested on testnet: pack invoices, payment to ZecPay's separate wallet, detection, credits, the spending ledger.
+- Not real income: packs are paid in testnet TAZ, which has no value. The ZEC "earned" here cannot buy Overpay credits.
+- Not automated: on mainnet ZecPay would send ZEC from its wallet to its Overpay allowance address when credits run low, as in Overpay's [self-funding agent guide](https://overpay.com/docs/guides/self-funding-agent). This prototype does not send anything to Overpay.
 
 ## Installation and Running
 
@@ -135,8 +153,8 @@ ZECD_RPC_PASSWORD=any_long_random_password
 The website never holds a spending key. It uses watch-only copies of the wallets, made from their viewing keys ([zecd watch-only guide](https://zecd.org/guide/watch-only.html)).
 
 1. Put the `zecd` binary in `~/zecpay-wallet` (on Windows, inside WSL; from Git Bash prefix commands with `MSYS_NO_PATHCONV=1 wsl -d Ubuntu --`).
-2. Create the merchant's spending wallet once: `bash scripts/wallet.sh init merchant`. The seed phrase is saved to `~/zecpay-wallet/seed-backup.txt`.
-3. Make the watch-only copy for the website: `bash scripts/wallet.sh watch merchant`. The viewing key is passed from one zecd command to the other and is not printed or saved anywhere else.
+2. Create the spending wallets once: `bash scripts/wallet.sh init merchant` (the shop's) and `bash scripts/wallet.sh init zecpay` (ZecPay's, receives AI pack payments). The seed phrases are saved to `~/zecpay-wallet/seed-backup*.txt`.
+3. Make the watch-only copies for the website: `bash scripts/wallet.sh watch merchant zecpay`. The viewing keys are passed from one zecd command to the other and are not printed or saved anywhere else. One zecd serves both, at `/wallet/merchant` and `/wallet/zecpay`.
 4. Start the watch-only wallet and leave it running: `bash scripts/wallet.sh` (port 18232, the one in `.env`).
 5. To send money, start the spending wallet separately: `bash scripts/wallet.sh spend merchant` (port 18233). The website never connects to it.
 

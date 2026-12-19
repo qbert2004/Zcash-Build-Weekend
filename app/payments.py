@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from app import database as db
 from app import zecd_client
-from app.config import DEMO_MODE, ZEC_MIN_CONFIRMATIONS
+from app.config import DEMO_MODE, ZEC_MIN_CONFIRMATIONS, ZECD_WALLET, ZECD_ZECPAY_WALLET
 from app.models import InvoiceData, InvoiceStatus
 
 ZERO = Decimal("0")
@@ -90,20 +90,25 @@ async def _apply(invoice: InvoiceData, wallet_payments: list[zecd_client.Payment
     return state
 
 
+def wallet_for(invoice: InvoiceData) -> str:
+    """Sales are paid to the merchant; AI invoice packs to ZecPay's own wallet."""
+    return ZECD_ZECPAY_WALLET if invoice.kind == "ai_pack" else ZECD_WALLET
+
+
 async def refresh(invoice: InvoiceData) -> PaymentState:
     """Check the wallet and record the payment once it is confirmed. Raises WalletError."""
     if invoice.status == InvoiceStatus.PAID:
         return PaymentState("paid", invoice.payment_zec, ZEC_MIN_CONFIRMATIONS)
     if DEMO_MODE:
         return await _apply(invoice, [])
-    return await _apply(invoice, await zecd_client.received_payments())
+    return await _apply(invoice, await zecd_client.received_payments(wallet_for(invoice)))
 
 
 async def refresh_unpaid() -> None:
     """Check every unpaid invoice, even if the customer closed the checkout page."""
-    unpaid = await db.list_unpaid()
-    if not unpaid:
-        return
-    wallet_payments = [] if DEMO_MODE else await zecd_client.received_payments()
-    for invoice in unpaid:
-        await _apply(invoice, wallet_payments)
+    by_wallet: dict[str, list[zecd_client.Payment]] = {}
+    for invoice in await db.list_unpaid():
+        wallet = wallet_for(invoice)
+        if wallet not in by_wallet:
+            by_wallet[wallet] = [] if DEMO_MODE else await zecd_client.received_payments(wallet)
+        await _apply(invoice, by_wallet[wallet])

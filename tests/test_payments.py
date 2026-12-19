@@ -62,8 +62,13 @@ class FakeZecd:
     """Answers RPC calls in the format documented at https://zecd.org/rpc/."""
 
     def __init__(self):
-        self.chain, self.transactions, self.issued, self.down = "test", [], 0, False
+        self.chain, self.issued, self.down = "test", 0, False
         self.can_spend, self.wallets_used = False, set()
+        self.ledgers = {"merchant": [], "zecpay": []}
+
+    @property
+    def transactions(self):
+        return self.ledgers["merchant"]
 
     async def rpc(self, method, *params, wallet=""):
         if self.down:
@@ -75,14 +80,14 @@ class FakeZecd:
             return {"walletname": wallet, "private_keys_enabled": self.can_spend}
         if method == "getnewaddress":
             self.issued += 1
-            return f"utest1address{self.issued}"
+            return f"utest1{wallet}{self.issued}"
         _, count, skip = params
-        return self.transactions[skip:skip + count]
+        return self.ledgers[wallet][skip:skip + count]
 
-    def receive(self, address, amount, confirmations, category="receive", time=0):
-        self.transactions.append({"category": category, "address": address, "amount": amount,
-                                  "confirmations": confirmations, "txid": f"tx{len(self.transactions)}",
-                                  "time": time})
+    def receive(self, address, amount, confirmations, category="receive", time=0, wallet="merchant"):
+        ledger = self.ledgers[wallet]
+        ledger.append({"category": category, "address": address, "amount": amount,
+                       "confirmations": confirmations, "txid": f"tx{len(ledger)}", "time": time})
 
 
 class Clock:
@@ -106,20 +111,24 @@ def shop(monkeypatch, tmp_path):
     clock = Clock()
     monkeypatch.setattr(payments, "now", clock)
 
+    ai_calls = []
+
     async def parse(_description):
-        return [LineItem(description="Coffee", quantity=1, unit_price_kzt=D("1000"))], 0
+        ai_calls.append("parse")
+        return [LineItem(description="Coffee", quantity=1, unit_price_kzt=D("1000"))], 0.02
 
     async def rate():
         return D("100000")
 
     async def receipt_text(**_):
+        ai_calls.append("receipt")
         return "Thank you"
 
     monkeypatch.setattr(main, "parse_invoice_description", parse)
     monkeypatch.setattr(main, "get_zec_kzt_rate", rate)
     monkeypatch.setattr(main, "generate_receipt_text", receipt_text)
     with TestClient(main.app, follow_redirects=False) as client:
-        client.zecd, client.clock = zecd, clock
+        client.zecd, client.clock, client.ai_calls = zecd, clock, ai_calls
         yield client
 
 
@@ -194,7 +203,7 @@ def test_wallet_that_can_spend_is_refused(shop):
 def test_merchant_watch_only_wallet_is_used(shop):
     new_invoice(shop)
     shop.get("/")
-    assert shop.zecd.wallets_used == {"merchant"}
+    assert shop.zecd.wallets_used == {"merchant"}  # zecpay is asked only about AI packs
 
 
 def test_demo_mode_is_labelled(shop, monkeypatch):
@@ -289,3 +298,66 @@ def test_expired_invoice_cannot_be_paid_in_demo_mode(shop, monkeypatch):
     shop.clock.advance(16)
     shop.post(f"/invoice/{invoice['id']}/pay")
     assert shop.get(f"/api/invoice/{invoice['id']}").json()["status"] == "pending"
+
+
+def buy_pack(shop):
+    location = shop.post("/ai-pack/buy").headers["location"]
+    return shop.get("/api/invoice/" + location.split("/")[-1]).json()
+
+
+def account():
+    return asyncio.run(database.ai_account(main.AI_TRIAL_INVOICES))
+
+
+def test_trial_ai_invoices_run_out(shop, monkeypatch):
+    monkeypatch.setattr(main, "AI_TRIAL_INVOICES", 2)
+    invoices = [new_invoice(shop) for _ in range(3)]
+    assert shop.ai_calls == ["parse", "parse"]
+    assert [i["ai_used"] for i in invoices] == [True, True, False]
+    assert "Parsed without AI" in shop.get(f"/invoice/{invoices[2]['id']}").text
+    assert D(invoices[2]["payment_zec"]) == D("0.01")  # the simple parser still prices it
+
+
+def test_ai_pack_is_paid_to_zecpay_and_adds_ai_invoices(shop, monkeypatch):
+    monkeypatch.setattr(main, "AI_TRIAL_INVOICES", 0)
+    pack = buy_pack(shop)
+    assert pack["kind"] == "ai_pack" and pack["address"].startswith("utest1zecpay")
+    assert D(pack["payment_zec"]) == main.AI_PACK_PRICE_ZEC
+    assert "to ZecPay's own wallet" in shop.get(f"/checkout/{pack['id']}").text
+
+    # The same amount paid into the merchant's wallet buys nothing.
+    shop.zecd.receive(pack["address"], D(pack["payment_zec"]), 5, wallet="merchant")
+    assert status(shop, pack)["status"] == "waiting"
+
+    shop.zecd.receive(pack["address"], D(pack["payment_zec"]), 3, wallet="zecpay")
+    assert status(shop, pack)["status"] == "paid"
+    assert (account().left, account().earned_zec) == (main.AI_PACK_INVOICES, main.AI_PACK_PRICE_ZEC)
+    page = shop.get("/").text
+    assert f"{main.AI_PACK_INVOICES}</span>" in page and "Testnet model" in page
+    assert "No invoices yet" in page  # packs are not shop sales
+
+    assert new_invoice(shop)["ai_used"] is True
+    assert account().left == main.AI_PACK_INVOICES - 1
+
+
+def test_receipt_is_written_by_ai_once(shop):
+    invoice = new_invoice(shop)
+    shop.zecd.receive(invoice["address"], D(invoice["payment_zec"]), 3)
+    assert status(shop, invoice)["status"] == "paid"
+    shop.get(f"/receipt/{invoice['id']}")
+    assert "Thank you" in shop.get(f"/receipt/{invoice['id']}").text
+    assert shop.ai_calls.count("receipt") == 1
+
+
+def test_ai_spending_is_recorded(shop):
+    for listener in main.overpay_client.charge_listeners:
+        asyncio.run(listener(1.5))
+    assert (account().spent_cents, account().ai_orders) == (1.5, 1)
+    assert "$0.0150" in shop.get("/").text
+
+
+def test_no_service_fee(shop):
+    invoice = new_invoice(shop)
+    assert D(invoice["payment_zec"]) == D(invoice["total_zec"]) == D("0.01")
+    for page in (f"/invoice/{invoice['id']}", f"/checkout/{invoice['id']}"):
+        assert "service fee" not in shop.get(page).text.lower()

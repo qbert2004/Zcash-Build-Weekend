@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -32,6 +33,12 @@ PAYMENT_POLL_SECONDS: int = max(0, int(os.getenv("PAYMENT_POLL_SECONDS", "15")))
 # Try the interface without a wallet: payments are simulated and labelled as such.
 DEMO_MODE: bool = os.getenv("DEMO_MODE", "0") == "1"
 
-SERVICE_FEE_PERCENT: float = float(os.getenv("SERVICE_FEE_PERCENT", "0.5"))
+# How ZecPay pays for its AI: the merchant buys packs of AI invoices in ZEC, through this same
+# checkout, and each invoice parsed by AI uses one. Packs are paid to ZecPay's own watch-only
+# wallet in zecd, never to the merchant's. Empty ZECD_ZECPAY_WALLET turns pack sales off.
+ZECD_ZECPAY_WALLET: str = os.getenv("ZECD_ZECPAY_WALLET", "zecpay")
+AI_PACK_INVOICES: int = max(1, int(os.getenv("AI_PACK_INVOICES", "100")))
+AI_PACK_PRICE_ZEC: Decimal = Decimal(os.getenv("AI_PACK_PRICE_ZEC", "0.01"))
+AI_TRIAL_INVOICES: int = max(0, int(os.getenv("AI_TRIAL_INVOICES", "3")))
 
 DATABASE_PATH: str = os.getenv("DATABASE_PATH", str(_PROJECT_ROOT / "zecpay.db"))

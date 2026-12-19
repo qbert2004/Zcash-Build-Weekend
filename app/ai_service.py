@@ -37,7 +37,6 @@ Merchant: {merchant_name}
 Items:
 {items_text}
 Total: {total_kzt} KZT = {total_zec} ZEC
-Service fee: {fee_zec} ZEC
 Payment: {payment_zec} ZEC
 
 Write a short, friendly receipt confirmation (3-4 sentences) mentioning the merchant, total paid, and that it was a private Zcash payment. Do not use markdown. Keep it under 100 words."""
@@ -84,7 +83,6 @@ async def generate_receipt_text(
     items: list[LineItem],
     total_kzt: Decimal,
     total_zec: Decimal,
-    fee_zec: Decimal,
     payment_zec: Decimal,
 ) -> str:
     """Generate a human-readable receipt using AI."""
@@ -98,7 +96,6 @@ async def generate_receipt_text(
         items_text=items_text,
         total_kzt=total_kzt,
         total_zec=total_zec,
-        fee_zec=fee_zec,
         payment_zec=payment_zec,
     )
     try:
