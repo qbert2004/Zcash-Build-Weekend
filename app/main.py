@@ -6,9 +6,10 @@ Overpay challenge + Payments, Finance & Commerce category.
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -22,9 +23,11 @@ _APP_DIR = Path(__file__).resolve().parent
 from app import database as db
 from app import payments, zecd_client
 from app.ai_service import parse_invoice_description, generate_receipt_text
-from app.config import DEMO_MODE, SERVICE_FEE_PERCENT, OVERPAY_TOKEN
+from app.config import (
+    DEMO_MODE, INVOICE_TTL_MINUTES, OVERPAY_TOKEN, PAYMENT_POLL_SECONDS, SERVICE_FEE_PERCENT,
+)
 from app.exchange import get_zec_kzt_rate, kzt_to_zec
-from app.models import CreateInvoiceRequest, InvoiceData, InvoiceStatus
+from app.models import CreateInvoiceRequest, InvoiceData, InvoiceStatus, LineItem
 from app.zcash_utils import (
     build_zip321_uri,
     generate_invoice_id,
@@ -33,10 +36,26 @@ from app.zcash_utils import (
 )
 
 
+async def _watch_payments() -> None:
+    """Ask the wallet about open invoices regularly, so the time each payment was first seen
+    is recorded even when no page is open. That time decides whether it beat the expiry."""
+    while True:
+        await asyncio.sleep(PAYMENT_POLL_SECONDS)
+        try:
+            await payments.refresh_unpaid()
+        except zecd_client.WalletError as error:
+            print(f"Wallet error: {error}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.init_db()
+    watcher = asyncio.create_task(_watch_payments()) if PAYMENT_POLL_SECONDS else None
     yield
+    if watcher:
+        watcher.cancel()
+        with suppress(asyncio.CancelledError):
+            await watcher
 
 
 app = FastAPI(title="ZecPay AI", version="1.0.0", lifespan=lifespan)
@@ -67,7 +86,7 @@ def _render(request: Request, name: str, context: dict | None = None, status_cod
 async def index(request: Request):
     wallet_error = False
     try:
-        await payments.refresh_pending()
+        await payments.refresh_unpaid()
     except zecd_client.WalletError as error:
         print(f"Wallet error: {error}")
         wallet_error = True
@@ -92,10 +111,20 @@ async def create_invoice(
     customer_name: str = Form(default=""),
 ):
     # Ask the wallet first: if it is down, fail before spending AI credits.
-    address = _DEMO_ADDRESS if DEMO_MODE else await zecd_client.new_address()
-
+    address = await _new_address()
     items, ai_cost = await parse_invoice_description(description)
+    invoice = await _issue_invoice(address, items, merchant_name, customer_name or None, ai_cost)
+    return RedirectResponse(url=f"/invoice/{invoice.id}", status_code=303)
 
+
+async def _new_address() -> str:
+    return _DEMO_ADDRESS if DEMO_MODE else await zecd_client.new_address()
+
+
+async def _issue_invoice(
+    address: str, items: list[LineItem], merchant_name: str, customer_name: str | None, ai_cost: float,
+) -> InvoiceData:
+    """Price the items at today's rate, hold that rate for INVOICE_TTL_MINUTES, and save."""
     total_kzt = sum(item.unit_price_kzt * item.quantity for item in items)
 
     zec_kzt_rate = await get_zec_kzt_rate()
@@ -117,10 +146,11 @@ async def create_invoice(
     )
     qr_code = generate_qr_base64(payment_uri)
 
+    created_at = payments.now()
     invoice = InvoiceData(
         id=invoice_id,
         merchant_name=merchant_name,
-        customer_name=customer_name or None,
+        customer_name=customer_name,
         items=items,
         total_kzt=total_kzt,
         total_zec=total_zec,
@@ -132,12 +162,34 @@ async def create_invoice(
         memo=memo,
         address=address,
         status=InvoiceStatus.PENDING,
-        created_at=datetime.now(timezone.utc).isoformat(),
+        created_at=created_at.isoformat(),
+        expires_at=(created_at + timedelta(minutes=INVOICE_TTL_MINUTES)).isoformat(),
         ai_cost_cents=ai_cost,
     )
-
     await db.save_invoice(invoice)
-    return RedirectResponse(url=f"/invoice/{invoice_id}", status_code=303)
+    return invoice
+
+
+def _is_expired(invoice: InvoiceData) -> bool:
+    """Past its expiry, even if the wallet has not been asked yet. The QR code is hidden then."""
+    return invoice.status == InvoiceStatus.EXPIRED or (
+        invoice.status == InvoiceStatus.PENDING
+        and payments.now() > datetime.fromisoformat(invoice.expires_at)
+    )
+
+
+@app.post("/invoice/{invoice_id}/renew")
+async def renew_invoice(request: Request, invoice_id: str):
+    """Issue the same items again at today's rate, with a new address. No AI is used."""
+    invoice = await db.get_invoice(invoice_id)
+    if not invoice:
+        return _render(request, "error.html", {"message": "Invoice not found"}, status_code=404)
+    if not _is_expired(invoice):
+        return RedirectResponse(url=f"/invoice/{invoice_id}", status_code=303)
+    renewed = await _issue_invoice(
+        await _new_address(), invoice.items, invoice.merchant_name, invoice.customer_name, 0.0,
+    )
+    return RedirectResponse(url=f"/invoice/{renewed.id}", status_code=303)
 
 
 @app.get("/invoice/{invoice_id}", response_class=HTMLResponse)
@@ -145,7 +197,7 @@ async def view_invoice(request: Request, invoice_id: str):
     invoice = await db.get_invoice(invoice_id)
     if not invoice:
         return _render(request, "error.html", {"message": "Invoice not found"}, status_code=404)
-    return _render(request, "invoice.html", {"invoice": invoice})
+    return _render(request, "invoice.html", {"invoice": invoice, "expired": _is_expired(invoice)})
 
 
 @app.get("/checkout/{invoice_id}", response_class=HTMLResponse)
@@ -153,7 +205,11 @@ async def checkout(request: Request, invoice_id: str):
     invoice = await db.get_invoice(invoice_id)
     if not invoice:
         return _render(request, "error.html", {"message": "Invoice not found"}, status_code=404)
-    return _render(request, "checkout.html", {"invoice": invoice})
+    return _render(request, "checkout.html", {
+        "invoice": invoice,
+        "expired": _is_expired(invoice),
+        "ttl_minutes": INVOICE_TTL_MINUTES,
+    })
 
 
 @app.post("/invoice/{invoice_id}/pay")
@@ -162,6 +218,8 @@ async def mark_paid(request: Request, invoice_id: str):
     invoice = await db.get_invoice(invoice_id)
     if not DEMO_MODE or not invoice:
         return _render(request, "error.html", {"message": "Not found"}, status_code=404)
+    if _is_expired(invoice):
+        return RedirectResponse(url=f"/checkout/{invoice_id}", status_code=303)
 
     await db.mark_paid(invoice_id, txid=None)
     return RedirectResponse(url=f"/receipt/{invoice_id}", status_code=303)
@@ -206,7 +264,7 @@ async def api_payment(invoice_id: str):
     if not invoice:
         return JSONResponse({"error": "not found"}, status_code=404)
     state = await payments.refresh(invoice)
-    return {**asdict(state), "received": str(state.received)}
+    return {**asdict(state), "received": str(state.received), "late": str(state.late)}
 
 
 @app.get("/api/rate")

@@ -16,6 +16,24 @@
         </div>
     </div>
 
+    {% if expired %}
+    <div class="alert alert-warning">
+        <strong>Expired.</strong> The exchange rate was held until {{ invoice.expires_at[11:16] }} UTC and the customer can no longer pay this invoice.
+        <form method="POST" action="/invoice/{{ invoice.id }}/renew" style="display:inline">
+            <button type="submit" class="btn btn-sm btn-primary">Create a new invoice at today's rate</button>
+        </form>
+    </div>
+    {% elif invoice.status.value == "pending" %}
+    <p class="small">The exchange rate is held until {{ invoice.expires_at[11:16] }} UTC.</p>
+    {% endif %}
+
+    {% if invoice.late_zec > 0 %}
+    <div class="alert alert-warning">
+        <strong>Late payment:</strong> {{ "%.8f" | format(invoice.late_zec|float) }} ZEC arrived for this invoice,
+        but not in full before it expired. It was not counted as paid. Check it in your wallet and settle it with the customer.
+    </div>
+    {% endif %}
+
     <h3>Line Items</h3>
     <table>
         <thead>

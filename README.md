@@ -39,7 +39,7 @@ Accepting cryptocurrency payments requires merchants to manually calculate excha
 5. A ZIP-321 payment URI and QR code are generated with an encoded memo.
 6. Merchant shares the checkout link with the customer.
 7. Customer scans the QR code with their Zcash wallet and pays.
-8. The zecd wallet reports the payment. The invoice becomes paid once the full amount has 3 confirmations (about 1-2 minutes).
+8. The zecd wallet reports the payment. The invoice becomes paid once the full amount has 3 confirmations (about 1-2 minutes). The exchange rate is held for 15 minutes: after that the QR code is hidden and the merchant can reissue the invoice at today's rate with one click.
 9. AI generates a receipt confirming the private payment.
 
 ## Zcash Integration
@@ -176,7 +176,7 @@ pytest tests/ -v
 ## Limitations
 
 - **Testnet only**: The app refuses to use a mainnet wallet. The code is unaudited.
-- **Late payments**: Invoices do not expire, so a late payment is accepted at the old exchange rate.
+- **Late payments**: An invoice holds its exchange rate for 15 minutes (`INVOICE_TTL_MINUTES`). A payment the wallet saw before then counts, even if it confirms later. A payment seen after that is shown to the merchant as a late payment and is never accepted automatically; settling or refunding it is up to the merchant. "Seen" means the earliest of: when the app first noticed it (the server checks every 15 seconds), the wallet's mempool time, and its block time.
 - **No login**: Anyone who can open the site can see and create invoices. Run it on localhost only.
 - **Exchange rate**: Uses CoinGecko free API; falls back to a hardcoded estimate if the API is unavailable. Not suitable for high-precision financial settlement.
 - **Single merchant**: The prototype serves one merchant. Multi-tenant support would require authentication.

@@ -24,6 +24,9 @@ class Payment:
     txid: str
     amount: Decimal
     confirmations: int
+    # Unix time the wallet first saw it, or its block time once mined. 0 if unknown: zecd
+    # forgets mempool times when it restarts.
+    time: int = 0
 
 
 async def _rpc(method: str, *params: Any) -> Any:
@@ -65,7 +68,8 @@ async def received_payments() -> list[Payment]:
     while True:
         page = await _rpc("listtransactions", "*", _PAGE_SIZE, skip)
         payments += [
-            Payment(entry["address"], entry["txid"], Decimal(entry["amount"]), entry["confirmations"])
+            Payment(entry["address"], entry["txid"], Decimal(entry["amount"]), entry["confirmations"],
+                    int(entry.get("time") or 0))
             for entry in page
             # -1 confirmations means the transaction expired and can never confirm.
             if entry["category"] == "receive" and entry["confirmations"] >= 0

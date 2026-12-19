@@ -45,7 +45,9 @@ class InvoiceData(BaseModel):
     address: str
     status: InvoiceStatus = InvoiceStatus.PENDING
     created_at: str = ""
+    expires_at: str = ""  # the exchange rate is held until then
     paid_at: Optional[str] = None
+    late_zec: Decimal = Decimal("0")  # arrived for an expired invoice and was not counted
     txid: Optional[str] = None  # None on a paid invoice means the payment was simulated
     ai_cost_cents: float = 0.0
 
@@ -57,6 +59,7 @@ class InvoiceListItem(BaseModel):
     payment_zec: Decimal
     status: InvoiceStatus
     created_at: str
+    late_zec: Decimal = Decimal("0")
 
 
 class ReceiptData(BaseModel):

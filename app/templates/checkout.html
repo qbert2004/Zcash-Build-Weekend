@@ -18,13 +18,27 @@
             <div class="amount-note">Includes {{ "0.5" }}% service fee</div>
         </div>
 
-        {% if not demo_mode %}
-        <div class="qr-section">
+        {% if expired %}
+        <div class="alert alert-warning" id="expired-note">
+            <strong>This invoice has expired.</strong> The price in ZEC was held for {{ ttl_minutes }} minutes.
+            Please do not pay to this address: ask the merchant for a new invoice.
+        </div>
+        {% else %}
+        <div class="alert alert-warning" id="expired-note" hidden>
+            <strong>This invoice has expired.</strong> Please do not pay to this address: ask the merchant for a new invoice.
+        </div>
+        <p class="qr-hint" id="countdown" data-expires="{{ invoice.expires_at }}">
+            Price held for {{ ttl_minutes }} minutes
+        </p>
+        {% endif %}
+
+        {% if not demo_mode and not expired %}
+        <div class="qr-section pay-to">
             <img src="{{ invoice.qr_code }}" alt="Zcash Payment QR Code" class="qr-code">
             <p class="qr-hint">Scan with your Zcash wallet</p>
         </div>
 
-        <div class="payment-link-section">
+        <div class="payment-link-section pay-to">
             <label>Payment Link (ZIP-321)</label>
             <div class="copy-field">
                 <input type="text" value="{{ invoice.payment_uri }}" readonly id="payment-uri">
@@ -48,13 +62,13 @@
             are not visible on the public blockchain. Only the merchant can verify payment using their viewing key.
         </div>
 
-        {% if demo_mode %}
-        <form method="POST" action="/invoice/{{ invoice.id }}/pay" class="demo-pay">
+        {% if demo_mode and not expired %}
+        <form method="POST" action="/invoice/{{ invoice.id }}/pay" class="demo-pay pay-to">
             <p class="demo-label">Demo mode: no Zcash payment is made</p>
             <button type="submit" class="btn btn-success btn-large">Simulate payment</button>
         </form>
-        {% else %}
-        <div class="alert alert-warning" id="payment-status" role="status">Waiting for your payment&hellip;</div>
+        {% elif not demo_mode %}
+        <div class="alert alert-warning" id="payment-status" role="status">Checking for your payment&hellip;</div>
         {% endif %}
 
         {% endif %}
@@ -64,6 +78,22 @@
 {% block scripts %}
 <script>
 const statusBox = document.getElementById('payment-status');
+const countdown = document.getElementById('countdown');
+
+function showExpired() {
+    document.querySelectorAll('.pay-to').forEach(el => el.remove());
+    document.getElementById('expired-note').hidden = false;
+    if (countdown) countdown.remove();
+}
+
+function tick() {
+    const left = Math.floor((new Date(countdown.dataset.expires) - Date.now()) / 1000);
+    if (left <= 0) { showExpired(); return; }
+    const seconds = String(left % 60).padStart(2, '0');
+    countdown.textContent = `Price held for ${Math.floor(left / 60)}:${seconds} more`;
+    setTimeout(tick, 1000);
+}
+if (countdown) tick();
 
 async function checkPayment() {
     try {
@@ -71,10 +101,14 @@ async function checkPayment() {
         const payment = await response.json();
         if (!response.ok) throw new Error(payment.error);
         if (payment.status === 'paid') { location.href = '/receipt/{{ invoice.id }}'; return; }
+        if (payment.status === 'expired') showExpired();
         statusBox.textContent = {
             waiting: 'Waiting for your payment…',
             underpaid: `Received ${payment.received} ZEC, which is less than the invoice. Please send the rest to the same address.`,
-            confirming: `Payment received. Confirmations: ${payment.confirmations} of ${payment.required_confirmations}.`,
+            confirming: `Payment received in time. Confirmations: ${payment.confirmations} of ${payment.required_confirmations}.`,
+            expired: Number(payment.received) + Number(payment.late) > 0
+                ? 'A payment arrived, but not in full before the invoice expired. It was not accepted automatically: the merchant can see it and will settle it with you.'
+                : 'No payment was received before the invoice expired.',
         }[payment.status];
     } catch (error) {
         statusBox.textContent = `${error.message} Still checking…`;
