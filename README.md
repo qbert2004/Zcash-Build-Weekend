@@ -101,7 +101,7 @@ Overpay charges for every AI call. ZecPay covers that from ZEC its users pay it:
 3. Each invoice parsed by AI uses one AI invoice. Its receipt is written by AI once and saved, so viewing it again costs nothing. With no AI invoices left, the shop can still bill: the free simple parser is used and the invoice says so.
 4. The app records the cost Overpay reports for every AI order (`charged_cents`). The dashboard shows **ZEC earned by ZecPay**, **dollars spent on AI**, and the average AI cost per AI invoice.
 
-Does it cover the cost? One AI invoice is 1-2 Overpay calls (parsing, and later the receipt), measured at roughly $0.0001-0.0004 each, so at most about $0.0008. A pack charges 0.0001 ZEC per AI invoice, which covers that whenever ZEC is above $8.
+Does it cover the cost? One AI invoice is 1-2 Overpay calls (parsing, and later the receipt), measured at roughly $0.0001-0.0004 each (the testnet sale above cost $0.00024 in total), so at most about $0.0008. A pack charges 0.0001 ZEC per AI invoice, which covers that whenever ZEC is above $8.
 
 **What is real and what is not:**
 - Real, tested on testnet: pack invoices, payment to ZecPay's separate wallet, detection, credits, the spending ledger.
@@ -180,6 +180,20 @@ Open http://localhost:8000 in your browser.
 pip install pytest
 pytest tests/ -v
 ```
+
+### Verified on Zcash testnet (19 December 2026)
+
+Four separate zecd 0.11.0-rc1 wallets, light mode against `testnet.zec.rocks`: the shop's spending wallet, ZecPay's spending wallet, a separate customer wallet, and one watch-only zecd for the website holding the viewing keys of the shop and ZecPay. The website was connected only to the watch-only one.
+
+| Step | Result | Transaction |
+|------|--------|-------------|
+| Fund the customer wallet from the shop's wallet | 0.02 TAZ | `00de4ef5a1a9e97a3e5707ada9b67011c0106da9443ed02e558edd57b7718783` |
+| Sale: "2 cappuccinos at 1200 KZT each and 1 croissant at 800 KZT" | AI parsed 2 items, 3,200 KZT = 0.01009868 ZEC; paid from the **customer** wallet; invoice `paid` after 3 confirmations, about 1.5 minutes | `9cd37da1941aa7992dea07097d954e8c88173227afe5592c7bd764cdd6b9e3a5` |
+| AI invoice pack: 100 AI invoices for 0.01 ZEC | paid from the shop's wallet to **ZecPay's** wallet; pack `paid`, AI invoices left went from 2 to 102 | `b1e7c07439f85786ca670c0e1985e9303ffa8fb5f970c5646b9e24b71761b078` |
+| Spending from the website's wallet | `sendtoaddress` refused: error -4 "Private keys are disabled for this wallet" | none |
+| Website pointed at the shop's spending wallet | refused: "holds spending keys, so ZecPay will not use it" | none |
+
+AI cost recorded for that sale: $0.000113 for parsing and $0.000128 for the receipt, $0.00024 in total.
 
 ### Manual verification
 
