@@ -16,6 +16,9 @@ AI_MODEL: str = os.getenv("AI_MODEL", "deepseek/deepseek-v4.1-flash")
 ZECD_RPC_URL: str = os.getenv("ZECD_RPC_URL", "http://127.0.0.1:18232/")
 ZECD_RPC_USER: str = os.getenv("ZECD_RPC_USER", "zecpay")
 ZECD_RPC_PASSWORD: str = os.getenv("ZECD_RPC_PASSWORD", "")
+# The merchant's watch-only wallet inside zecd. It must be made from a viewing key: the site
+# refuses a wallet that can spend. Empty means zecd's default wallet.
+ZECD_WALLET: str = os.getenv("ZECD_WALLET", "merchant")
 ZEC_MIN_CONFIRMATIONS: int = max(1, int(os.getenv("ZEC_MIN_CONFIRMATIONS", "3")))
 
 # How long an invoice holds its exchange rate. A payment the wallet sees after this is not

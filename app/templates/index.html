@@ -16,7 +16,7 @@
     {% endif %}
 
     {% if wallet_error %}
-    <div class="alert alert-warning"><strong>Wallet unavailable:</strong> payment statuses below may be out of date. Check that zecd is running.</div>
+    <div class="alert alert-warning"><strong>Wallet unavailable:</strong> payment statuses below may be out of date. {{ wallet_error }}</div>
     {% endif %}
 
     {% if demo_mode %}

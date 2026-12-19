@@ -71,10 +71,16 @@ _DEMO_ADDRESS = "demo-address-do-not-pay"
 async def wallet_unavailable(request: Request, error: zecd_client.WalletError):
     """Without the wallet we cannot know whether an invoice is paid, so never guess."""
     print(f"Wallet error: {error}")
-    message = "The Zcash wallet is unavailable. No payment status was changed. Please try again shortly."
+    message = _wallet_message(error)
     if request.url.path.startswith("/api/"):
         return JSONResponse({"error": message}, status_code=503)
     return _render(request, "error.html", {"message": message}, status_code=503)
+
+
+def _wallet_message(error: zecd_client.WalletError) -> str:
+    if isinstance(error, zecd_client.SpendingWalletError):
+        return str(error)
+    return "The Zcash wallet is unavailable. No payment status was changed. Please try again shortly."
 
 
 def _render(request: Request, name: str, context: dict | None = None, status_code: int = 200):
@@ -84,12 +90,12 @@ def _render(request: Request, name: str, context: dict | None = None, status_cod
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
-    wallet_error = False
+    wallet_error = None
     try:
         await payments.refresh_unpaid()
     except zecd_client.WalletError as error:
         print(f"Wallet error: {error}")
-        wallet_error = True
+        wallet_error = _wallet_message(error)
     invoices = await db.list_invoices()
     return _render(request, "index.html", {
         "invoices": invoices,

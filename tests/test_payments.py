@@ -63,12 +63,16 @@ class FakeZecd:
 
     def __init__(self):
         self.chain, self.transactions, self.issued, self.down = "test", [], 0, False
+        self.can_spend, self.wallets_used = False, set()
 
-    async def rpc(self, method, *params):
+    async def rpc(self, method, *params, wallet=""):
         if self.down:
             raise zecd_client.WalletError("offline")
         if method == "getblockchaininfo":
             return {"chain": self.chain}
+        self.wallets_used.add(wallet)
+        if method == "getwalletinfo":
+            return {"walletname": wallet, "private_keys_enabled": self.can_spend}
         if method == "getnewaddress":
             self.issued += 1
             return f"utest1address{self.issued}"
@@ -176,6 +180,21 @@ def test_wallet_outage_never_changes_a_status(shop):
 def test_mainnet_wallet_is_refused(shop):
     shop.zecd.chain = "main"
     assert shop.post("/create", data={"description": "coffee"}).status_code == 503
+
+
+def test_wallet_that_can_spend_is_refused(shop):
+    invoice = new_invoice(shop)
+    shop.zecd.can_spend = True
+    created = shop.post("/create", data={"description": "coffee"})
+    assert created.status_code == 503 and "holds spending keys" in created.text
+    assert shop.get(f"/api/invoice/{invoice['id']}/payment").status_code == 503
+    assert "holds spending keys" in shop.get("/").text
+
+
+def test_merchant_watch_only_wallet_is_used(shop):
+    new_invoice(shop)
+    shop.get("/")
+    assert shop.zecd.wallets_used == {"merchant"}
 
 
 def test_demo_mode_is_labelled(shop, monkeypatch):

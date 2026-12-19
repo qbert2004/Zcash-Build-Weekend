@@ -76,12 +76,15 @@ Accepting cryptocurrency payments requires merchants to manually calculate excha
 | Invoice parsing from natural language | **Application (Overpay AI)** |
 | KZT → ZEC conversion accuracy | **Application (CoinGecko rate)** |
 | Payment detection and matching | **Application (zecd wallet, testnet)** |
+| The website cannot spend the merchant's funds | **Zcash viewing keys** (the site's wallet holds only a UFVK) + **application** (refuses a spending wallet) |
 | Service fee calculation | **Application** |
 
 ### Privacy
 
 - Payment amounts and parties are shielded by Zcash when using shielded addresses.
-- The zecd wallet runs on the merchant's machine and holds the spending key. The app talks to it over localhost with a password.
+- **The website cannot spend.** It talks to a watch-only zecd wallet made from the merchant's viewing key (UFVK). That wallet can hand out fresh addresses and see incoming payments, but has no spending key: `sendtoaddress` fails with error -4. If the site is connected to a wallet that can spend (`getwalletinfo.private_keys_enabled` is true), it refuses to create invoices or check payments and says why.
+- The spending wallet stays separate and is started only when the merchant wants to move funds. A leaked RPC password or a bug in the site can reveal payments, but cannot move money.
+- The app talks to zecd over localhost with a password.
 - The wallet reads the chain through a public lightwalletd server (testnet.zec.rocks), which sees the wallet's IP address and the transactions it requests.
 - No customer personal data is collected or stored.
 - Invoice data is stored locally in SQLite — only the merchant's server holds it.
@@ -129,9 +132,13 @@ ZECD_RPC_PASSWORD=any_long_random_password
 
 ### Wallet (testnet)
 
-1. Put the `zecd` binary in `~/zecpay-wallet` (on Windows, inside WSL).
-2. Create the wallet once: `bash scripts/wallet.sh init`. The seed phrase is saved to `~/zecpay-wallet/seed-backup.txt`.
-3. Start it and leave it running: `bash scripts/wallet.sh`
+The website never holds a spending key. It uses watch-only copies of the wallets, made from their viewing keys ([zecd watch-only guide](https://zecd.org/guide/watch-only.html)).
+
+1. Put the `zecd` binary in `~/zecpay-wallet` (on Windows, inside WSL; from Git Bash prefix commands with `MSYS_NO_PATHCONV=1 wsl -d Ubuntu --`).
+2. Create the merchant's spending wallet once: `bash scripts/wallet.sh init merchant`. The seed phrase is saved to `~/zecpay-wallet/seed-backup.txt`.
+3. Make the watch-only copy for the website: `bash scripts/wallet.sh watch merchant`. The viewing key is passed from one zecd command to the other and is not printed or saved anywhere else.
+4. Start the watch-only wallet and leave it running: `bash scripts/wallet.sh` (port 18232, the one in `.env`).
+5. To send money, start the spending wallet separately: `bash scripts/wallet.sh spend merchant` (port 18233). The website never connects to it.
 
 The merchant wallet does not need any funds to receive payments. Customers can get free TAZ from the [Valar faucet](https://faucet.testnet.valargroup.dev).
 

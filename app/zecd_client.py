@@ -9,13 +9,17 @@ from typing import Any
 
 import httpx
 
-from app.config import ZECD_RPC_PASSWORD, ZECD_RPC_URL, ZECD_RPC_USER
+from app.config import ZECD_RPC_PASSWORD, ZECD_RPC_URL, ZECD_RPC_USER, ZECD_WALLET
 
 _PAGE_SIZE = 500
 
 
 class WalletError(Exception):
     """The wallet could not answer, so nothing is known about the payment."""
+
+
+class SpendingWalletError(WalletError):
+    """The connected wallet holds spending keys. The site only works with a viewing key."""
 
 
 @dataclass(frozen=True)
@@ -29,11 +33,15 @@ class Payment:
     time: int = 0
 
 
-async def _rpc(method: str, *params: Any) -> Any:
+def _url(wallet: str) -> str:
+    return f"{ZECD_RPC_URL.rstrip('/')}/wallet/{wallet}" if wallet else ZECD_RPC_URL
+
+
+async def _rpc(method: str, *params: Any, wallet: str = "") -> Any:
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             response = await client.post(
-                ZECD_RPC_URL,
+                _url(wallet),
                 auth=(ZECD_RPC_USER, ZECD_RPC_PASSWORD),
                 content=json.dumps({"jsonrpc": "1.0", "id": "zecpay", "method": method, "params": params}),
             )
@@ -48,25 +56,32 @@ async def _rpc(method: str, *params: Any) -> Any:
     return body["result"]
 
 
-async def _require_testnet() -> None:
+async def _require_safe_wallet(wallet: str) -> None:
+    """Testnet only, and never a wallet that can spend: a leaked RPC password or a bug in the
+    site must not be able to move the merchant's money."""
     chain = (await _rpc("getblockchaininfo"))["chain"]
     if chain != "test":
         raise WalletError(f"zecd is on chain '{chain}', but this prototype only runs on testnet")
+    if (await _rpc("getwalletinfo", wallet=wallet)).get("private_keys_enabled", True):
+        raise SpendingWalletError(
+            f"The wallet '{wallet or 'default'}' holds spending keys, so ZecPay will not use it. "
+            "Connect a watch-only wallet made from its viewing key: bash scripts/wallet.sh watch merchant"
+        )
 
 
-async def new_address() -> str:
+async def new_address(wallet: str = ZECD_WALLET) -> str:
     """A fresh shielded address, so each invoice can be matched to its own payment."""
-    await _require_testnet()
-    return await _rpc("getnewaddress")
+    await _require_safe_wallet(wallet)
+    return await _rpc("getnewaddress", wallet=wallet)
 
 
-async def received_payments() -> list[Payment]:
+async def received_payments(wallet: str = ZECD_WALLET) -> list[Payment]:
     """Every unexpired payment the wallet received, including unconfirmed ones."""
-    await _require_testnet()
+    await _require_safe_wallet(wallet)
     payments = []
     skip = 0
     while True:
-        page = await _rpc("listtransactions", "*", _PAGE_SIZE, skip)
+        page = await _rpc("listtransactions", "*", _PAGE_SIZE, skip, wallet=wallet)
         payments += [
             Payment(entry["address"], entry["txid"], Decimal(entry["amount"]), entry["confirmations"],
                     int(entry.get("time") or 0))
