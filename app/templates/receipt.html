@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Receipt — Invoice #{{ invoice.id }} — ZecPay AI{% endblock %}
+{% block content %}
+<div class="card receipt-card">
+    <div class="receipt-header">
+        <div class="checkmark">&#10003;</div>
+        <h2>Payment Confirmed</h2>
+    </div>
+
+    <div class="receipt-body">
+        <p class="receipt-text">{{ receipt_text }}</p>
+
+        <div class="receipt-details">
+            <div class="detail-row">
+                <span>Invoice:</span>
+                <span>#{{ invoice.id }}</span>
+            </div>
+            <div class="detail-row">
+                <span>Merchant:</span>
+                <span>{{ invoice.merchant_name }}</span>
+            </div>
+            <div class="detail-row">
+                <span>Amount (KZT):</span>
+                <span>{{ "%.2f" | format(invoice.total_kzt|float) }} ₸</span>
+            </div>
+            <div class="detail-row total">
+                <span>Paid (ZEC):</span>
+                <span>{{ "%.8f" | format(invoice.payment_zec|float) }} ZEC</span>
+            </div>
+            <div class="detail-row">
+                <span>Paid at:</span>
+                <span>{{ invoice.paid_at[:19] if invoice.paid_at else "—" }}</span>
+            </div>
+        </div>
+
+        <div class="privacy-note">
+            This payment was made using Zcash shielded transactions.
+            Transaction details are private and visible only to the sender and merchant.
+        </div>
+    </div>
+
+    <div class="actions-row">
+        <a href="/" class="btn btn-primary">Back to Dashboard</a>
+        <a href="/invoice/{{ invoice.id }}" class="btn btn-outline">View Invoice</a>
+    </div>
+</div>
+{% endblock %}

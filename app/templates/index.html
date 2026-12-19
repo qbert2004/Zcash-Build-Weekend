@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — ZecPay AI{% endblock %}
+{% block content %}
+<div class="dashboard">
+    <div class="hero">
+        <h1>Merchant Dashboard</h1>
+        <p>Create AI-powered invoices, accept Zcash payments privately.</p>
+        <a href="/create" class="btn btn-primary btn-large">+ New Invoice</a>
+    </div>
+
+    {% if not has_token %}
+    <div class="alert alert-warning">
+        <strong>Setup needed:</strong> Set <code>OVERPAY_TOKEN</code> in your <code>.env</code> file to enable AI features.
+        <a href="https://overpay.com/account/api_keys" target="_blank">Get an API key</a>
+    </div>
+    {% endif %}
+
+    {% if not has_address %}
+    <div class="alert alert-warning">
+        <strong>Setup needed:</strong> Set <code>ZEC_MERCHANT_ADDRESS</code> in your <code>.env</code> file.
+        Use a testnet wallet like <a href="https://zingolabs.org/zingo/" target="_blank">Zingo</a> to get a TAZ address.
+    </div>
+    {% endif %}
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <span class="stat-value">{{ invoices | length }}</span>
+            <span class="stat-label">Total Invoices</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-value">{{ invoices | selectattr("status", "equalto", "paid") | list | length }}</span>
+            <span class="stat-label">Paid</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-value">{{ invoices | selectattr("status", "equalto", "pending") | list | length }}</span>
+            <span class="stat-label">Pending</span>
+        </div>
+    </div>
+
+    {% if invoices %}
+    <h2>Recent Invoices</h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Invoice #</th>
+                    <th>Merchant</th>
+                    <th>Amount (KZT)</th>
+                    <th>Amount (ZEC)</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for inv in invoices %}
+                <tr>
+                    <td><a href="/invoice/{{ inv.id }}">{{ inv.id }}</a></td>
+                    <td>{{ inv.merchant_name }}</td>
+                    <td>{{ "%.2f" | format(inv.total_kzt|float) }} ₸</td>
+                    <td>{{ "%.8f" | format(inv.payment_zec|float) }}</td>
+                    <td><span class="badge badge-{{ inv.status.value }}">{{ inv.status.value }}</span></td>
+                    <td>{{ inv.created_at[:16] }}</td>
+                    <td>
+                        <a href="/invoice/{{ inv.id }}" class="btn btn-sm">View</a>
+                        <a href="/checkout/{{ inv.id }}" class="btn btn-sm btn-outline">Checkout</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <p>No invoices yet. Create your first one!</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

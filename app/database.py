@@ -1,0 +1,133 @@
+"""SQLite database for invoices."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from decimal import Decimal
+
+import aiosqlite
+
+from app.config import DATABASE_PATH
+from app.models import InvoiceData, InvoiceStatus, LineItem, InvoiceListItem
+
+_CREATE_TABLE = """
+CREATE TABLE IF NOT EXISTS invoices (
+    id TEXT PRIMARY KEY,
+    merchant_name TEXT NOT NULL,
+    customer_name TEXT,
+    items_json TEXT NOT NULL,
+    total_kzt TEXT NOT NULL,
+    total_zec TEXT NOT NULL,
+    zec_kzt_rate TEXT NOT NULL,
+    service_fee_zec TEXT NOT NULL,
+    payment_zec TEXT NOT NULL,
+    payment_uri TEXT NOT NULL,
+    qr_code TEXT NOT NULL,
+    memo TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    paid_at TEXT,
+    ai_cost_cents REAL DEFAULT 0
+)
+"""
+
+
+async def init_db() -> None:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        await db.execute(_CREATE_TABLE)
+        await db.commit()
+
+
+async def save_invoice(invoice: InvoiceData) -> None:
+    items_json = json.dumps(
+        [{"description": i.description, "quantity": i.quantity, "unit_price_kzt": str(i.unit_price_kzt)} for i in invoice.items]
+    )
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        await db.execute(
+            """INSERT INTO invoices
+               (id, merchant_name, customer_name, items_json, total_kzt, total_zec,
+                zec_kzt_rate, service_fee_zec, payment_zec, payment_uri, qr_code,
+                memo, status, created_at, ai_cost_cents)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                invoice.id, invoice.merchant_name, invoice.customer_name,
+                items_json, str(invoice.total_kzt), str(invoice.total_zec),
+                str(invoice.zec_kzt_rate), str(invoice.service_fee_zec),
+                str(invoice.payment_zec), invoice.payment_uri, invoice.qr_code,
+                invoice.memo, invoice.status.value, invoice.created_at,
+                invoice.ai_cost_cents,
+            ),
+        )
+        await db.commit()
+
+
+async def get_invoice(invoice_id: str) -> InvoiceData | None:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cursor = await db.execute("SELECT * FROM invoices WHERE id = ?", (invoice_id,))
+        row = await cursor.fetchone()
+        if not row:
+            return None
+        return _row_to_invoice(row)
+
+
+async def list_invoices(limit: int = 50) -> list[InvoiceListItem]:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cursor = await db.execute(
+            "SELECT id, merchant_name, total_kzt, payment_zec, status, created_at FROM invoices ORDER BY created_at DESC LIMIT ?",
+            (limit,),
+        )
+        rows = await cursor.fetchall()
+        return [
+            InvoiceListItem(
+                id=row["id"],
+                merchant_name=row["merchant_name"],
+                total_kzt=Decimal(row["total_kzt"]),
+                payment_zec=Decimal(row["payment_zec"]),
+                status=InvoiceStatus(row["status"]),
+                created_at=row["created_at"],
+            )
+            for row in rows
+        ]
+
+
+async def update_invoice_status(invoice_id: str, status: InvoiceStatus) -> None:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        paid_at = datetime.now(timezone.utc).isoformat() if status == InvoiceStatus.PAID else None
+        await db.execute(
+            "UPDATE invoices SET status = ?, paid_at = ? WHERE id = ?",
+            (status.value, paid_at, invoice_id),
+        )
+        await db.commit()
+
+
+def _row_to_invoice(row) -> InvoiceData:
+    items_raw = json.loads(row["items_json"])
+    items = [
+        LineItem(
+            description=i["description"],
+            quantity=i["quantity"],
+            unit_price_kzt=Decimal(i["unit_price_kzt"]),
+        )
+        for i in items_raw
+    ]
+    return InvoiceData(
+        id=row["id"],
+        merchant_name=row["merchant_name"],
+        customer_name=row["customer_name"],
+        items=items,
+        total_kzt=Decimal(row["total_kzt"]),
+        total_zec=Decimal(row["total_zec"]),
+        zec_kzt_rate=Decimal(row["zec_kzt_rate"]),
+        service_fee_zec=Decimal(row["service_fee_zec"]),
+        payment_zec=Decimal(row["payment_zec"]),
+        payment_uri=row["payment_uri"],
+        qr_code=row["qr_code"],
+        memo=row["memo"],
+        status=InvoiceStatus(row["status"]),
+        created_at=row["created_at"],
+        paid_at=row["paid_at"],
+        ai_cost_cents=row["ai_cost_cents"] or 0,
+    )

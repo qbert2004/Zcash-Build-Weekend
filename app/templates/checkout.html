@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Pay Invoice #{{ invoice.id }} — ZecPay AI{% endblock %}
+{% block content %}
+<div class="checkout-page">
+    <div class="card checkout-card">
+        <h2>Pay with Zcash</h2>
+        <p class="merchant-label">{{ invoice.merchant_name }} &mdash; Invoice #{{ invoice.id }}</p>
+
+        {% if invoice.status.value == "paid" %}
+        <div class="alert alert-success">
+            This invoice has been paid. <a href="/receipt/{{ invoice.id }}">View receipt</a>
+        </div>
+        {% else %}
+
+        <div class="checkout-amount">
+            <div class="amount-kzt">{{ "%.2f" | format(invoice.total_kzt|float) }} ₸</div>
+            <div class="amount-zec">{{ "%.8f" | format(invoice.payment_zec|float) }} ZEC</div>
+            <div class="amount-note">Includes {{ "0.5" }}% service fee</div>
+        </div>
+
+        <div class="qr-section">
+            <img src="{{ invoice.qr_code }}" alt="Zcash Payment QR Code" class="qr-code">
+            <p class="qr-hint">Scan with your Zcash wallet</p>
+        </div>
+
+        <div class="payment-link-section">
+            <label>Payment Link (ZIP-321)</label>
+            <div class="copy-field">
+                <input type="text" value="{{ invoice.payment_uri }}" readonly id="payment-uri">
+                <button class="btn btn-sm" onclick="copyUri()">Copy</button>
+            </div>
+        </div>
+
+        <div class="line-items-summary">
+            <h3>Items</h3>
+            {% for item in invoice.items %}
+            <div class="checkout-item">
+                <span>{{ item.description }} x{{ item.quantity }}</span>
+                <span>{{ "%.2f" | format((item.unit_price_kzt * item.quantity)|float) }} ₸</span>
+            </div>
+            {% endfor %}
+        </div>
+
+        <div class="privacy-note">
+            <strong>Private Payment:</strong> This is a shielded Zcash transaction. Your payment details
+            are not visible on the public blockchain. Only the merchant can verify payment using their viewing key.
+        </div>
+
+        <form method="POST" action="/invoice/{{ invoice.id }}/pay" class="demo-pay">
+            <p class="demo-label">Testnet Demo</p>
+            <button type="submit" class="btn btn-success btn-large">Simulate Payment Received</button>
+            <small>In production, payment is detected automatically via viewing key monitoring.</small>
+        </form>
+
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function copyUri() {
+    const input = document.getElementById('payment-uri');
+    input.select();
+    navigator.clipboard.writeText(input.value);
+    const btn = input.nextElementSibling;
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy', 2000);
+}
+</script>
+{% endblock %}

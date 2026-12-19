@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}ZecPay AI{% endblock %}</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <header>
+        <nav>
+            <a href="/" class="logo">⚡ ZecPay AI</a>
+            <span class="tagline">AI-Powered Merchant Checkout for Zcash</span>
+        </nav>
+    </header>
+    <main>
+        {% block content %}{% endblock %}
+    </main>
+    <footer>
+        <p>ZecPay AI &mdash; Built for <a href="https://buildz.cash" target="_blank">Zcash Build Weekend 2026</a></p>
+        <p class="small">Powered by <a href="https://overpay.com" target="_blank">Overpay</a> AI Inference &amp; Zcash shielded payments</p>
+    </footer>
+    <script src="/static/js/app.js"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Invoice #{{ invoice.id }} — ZecPay AI{% endblock %}
+{% block content %}
+<div class="card invoice-detail">
+    <div class="invoice-header">
+        <div>
+            <h2>Invoice #{{ invoice.id }}</h2>
+            <span class="badge badge-{{ invoice.status.value }}">{{ invoice.status.value }}</span>
+        </div>
+        <div class="invoice-meta">
+            <p><strong>Merchant:</strong> {{ invoice.merchant_name }}</p>
+            {% if invoice.customer_name %}
+            <p><strong>Customer:</strong> {{ invoice.customer_name }}</p>
+            {% endif %}
+            <p><strong>Created:</strong> {{ invoice.created_at[:19] }}</p>
+        </div>
+    </div>
+
+    <h3>Line Items</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>Item</th>
+                <th>Qty</th>
+                <th>Unit Price (KZT)</th>
+                <th>Subtotal (KZT)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in invoice.items %}
+            <tr>
+                <td>{{ item.description }}</td>
+                <td>{{ item.quantity }}</td>
+                <td>{{ "%.2f" | format(item.unit_price_kzt|float) }} ₸</td>
+                <td>{{ "%.2f" | format((item.unit_price_kzt * item.quantity)|float) }} ₸</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr>
+                <td colspan="3"><strong>Total (KZT)</strong></td>
+                <td><strong>{{ "%.2f" | format(invoice.total_kzt|float) }} ₸</strong></td>
+            </tr>
+        </tfoot>
+    </table>
+
+    <div class="payment-summary">
+        <h3>Payment Details</h3>
+        <div class="detail-grid">
+            <div class="detail-row">
+                <span>Exchange Rate:</span>
+                <span>1 ZEC = {{ "%.2f" | format(invoice.zec_kzt_rate|float) }} KZT</span>
+            </div>
+            <div class="detail-row">
+                <span>Subtotal (ZEC):</span>
+                <span>{{ "%.8f" | format(invoice.total_zec|float) }} ZEC</span>
+            </div>
+            <div class="detail-row">
+                <span>Service Fee ({{ "0.5" }}%):</span>
+                <span>{{ "%.8f" | format(invoice.service_fee_zec|float) }} ZEC</span>
+            </div>
+            <div class="detail-row total">
+                <span>Total Payment:</span>
+                <span>{{ "%.8f" | format(invoice.payment_zec|float) }} ZEC</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="actions-row">
+        <a href="/checkout/{{ invoice.id }}" class="btn btn-primary">Open Checkout Page</a>
+        <a href="/" class="btn btn-outline">Back to Dashboard</a>
+    </div>
+
+    {% if invoice.ai_cost_cents > 0 %}
+    <p class="small ai-cost">AI inference cost: ${{ "%.4f" | format(invoice.ai_cost_cents / 100) }}</p>
+    {% endif %}
+</div>
+{% endblock %}
