@@ -43,11 +43,12 @@ async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKE
             raise OverpayError(f"Order placement failed: {resp.status_code} {resp.text}")
 
         order = resp.json()
-        order_id = order.get("id") or order.get("order", {}).get("id")
+        data = order.get("data", order)
+        order_id = data.get("id") or order.get("id")
         if not order_id:
             raise OverpayError(f"No order id in response: {order}")
 
-        delivered = order.get("delivered_content")
+        delivered = data.get("delivered_content") or order.get("delivered_content")
         if delivered:
             return _parse_delivery(delivered)
 
@@ -59,8 +60,9 @@ async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKE
             )
             if poll.status_code != 200:
                 continue
-            data = poll.json()
-            delivered = data.get("delivered_content")
+            poll_body = poll.json()
+            poll_data = poll_body.get("data", poll_body)
+            delivered = poll_data.get("delivered_content")
             if delivered:
                 return _parse_delivery(delivered)
 
