@@ -6,7 +6,7 @@ from fastapi import Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from thirdkey.policy_ai import Query, audit_query, compile_query, parse_response
-from thirdkey.rules import describe
+from thirdkey.rules import RULE_GROUPS, describe
 from thirdkey.store import NotAllowed
 
 
@@ -29,8 +29,11 @@ def mount_studio(app, templates, store, who, cookie, infer):
 
     def page(request, *, error="", **data):
         version, active, pending = store.policies()
+        groups = {name: describe({k: active[k] for k in keys})[0]
+                  for name, keys in RULE_GROUPS.items() if name in active}
         return templates.TemplateResponse(request, "studio.html", {
             "me": role(request), "error": error, "version": version, "active": active,
+            "groups": groups,
             "pending": pending, "describe": describe, "enabled": infer is not None, **data,
         }, status_code=400 if error else 200, headers={"Cache-Control": "no-store"})
 
@@ -82,6 +85,17 @@ def mount_studio(app, templates, store, who, cookie, infer):
         if candidate is not None:
             previews[request.cookies[cookie]] = draft
         return page(request, notes=notes, draft=draft, audited=item.query.audit)
+
+    @app.post("/policies/remove")
+    def remove(request: Request, version: int = Form(), rule: str = Form()):
+        role(request, director=True)
+        current, active, pending = store.policies()
+        if pending or current != version or rule not in RULE_GROUPS or rule not in active:
+            return page(request, error="Review the current policy and resolve any pending request first.")
+        candidate = {k: v for k, v in active.items() if k not in RULE_GROUPS[rule]}
+        draft = Preview(current, secrets.token_urlsafe(), candidate=candidate)
+        previews[request.cookies[cookie]] = draft
+        return page(request, draft=draft, removing=rule)
 
     @app.post("/policies/propose")
     def propose(request: Request, token: str = Form()):

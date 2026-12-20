@@ -13,17 +13,32 @@
   <div class="policies">
     <section>
       <small>ACTIVE · VERSION {{ version }}</small><h2>Local restrictions</h2>
-      {{ show(active) }}
+      {% for key, line in groups.items() %}
+      <div class="rule active-rule">
+        <span>{{ line }}</span>
+        {% if me == "director" and not pending %}
+        <form method="post" action="/policies/remove">
+          <input type="hidden" name="version" value="{{ version }}">
+          <button class="quiet" name="rule" value="{{ key }}">Remove</button>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}<p class="note">Base limits only</p>{% endfor %}
+      <details><summary>Rule JSON</summary><pre>{{ active|tojson(indent=2) }}</pre></details>
       <p class="note">Base limits always apply. The stricter time limit wins. A pause affects the entire key, including fees.</p>
     </section>
     {% if pending %}
     <section class="proposal">
       <small>DIRECTOR APPROVED · #{{ pending.id }}</small><h2>Proposed policy</h2>
+      {% for key, line in groups.items() if key not in pending.rules %}
+        <p class="error"><b>Remove after confirmation</b><br>{{ line }}</p>
+      {% endfor %}
       {{ show(pending.rules) }}
       <form method="post" action="/policies/{{ pending.id }}/resolve">
         {% if me == "accountant" %}<button name="action" value="confirm">Confirm and activate</button>
         {% else %}<p>Waiting for the accountant.</p>{% endif %}
-        <button class="quiet" name="action" value="reject">{{ "Reject" if me == "accountant" else "Withdraw" }}</button>
+        <button class="quiet" name="action" value="reject">{{ "Reject request" if me == "accountant" else "Withdraw request" }}</button>
+        <p class="note">Cancelling this request leaves all active rules in place.</p>
       </form>
     </section>
     {% endif %}
@@ -42,7 +57,13 @@
     {% endif %}
     {% if draft %}
     <section class="proposal">
+      {% if removing %}
+      <small>LOCAL CHANGE · TWO APPROVALS</small><h2>Request removal</h2>
+      <p class="error">{{ groups[removing] }}</p>
+      <p>The rule stays active until the accountant confirms. Any running pause will finish as scheduled.</p>
+      {% else %}
       <small>OVERPAY · ADVISORY</small><h2>{{ "AI Policy Audit" if audited else "Compiler result" }}</h2>
+      {% endif %}
       {% for note in notes %}<p class="rule">{{ note }}</p>{% endfor %}
       {% if draft.candidate is not none %}
         <h2>Full proposed policy</h2>{{ show(draft.candidate) }}

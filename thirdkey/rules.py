@@ -15,6 +15,9 @@ MULTIPLIERS = ("night_limit_multiplier", "weekend_limit_multiplier")
 PAIRS = (("cooloff_after_refusals", "cooloff_hours"),
          ("night_hours_utc", "night_limit_multiplier"),
          ("new_recipient_days", "new_recipient_cap_pct"))
+RULE_GROUPS = {keys[0]: keys for keys in (
+    ("max_payments_per_payee_24h",), *PAIRS, ("weekend_limit_multiplier",), ("require_memo",)
+)}
 
 
 def validate(rules: dict) -> dict:

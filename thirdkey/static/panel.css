@@ -30,6 +30,8 @@ a{color:var(--yes);font-weight:600}
 .studio small{letter-spacing:.08em;color:var(--yes);font-size:12px;font-weight:700}
 .studio button,.studio h2{margin:10px 6px 8px 0}
 .studio .rule{padding:8px 0;border-top:1px solid var(--line)}
+.studio .active-rule{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.studio .active-rule button{margin:0;color:var(--no);padding:6px 12px}
 .studio textarea,.studio pre{padding:12px;width:100%;border-radius:8px;background:var(--paper)}
 .studio textarea{font:inherit;resize:vertical;border:1px solid #8b9a94}
 .studio pre{white-space:pre-wrap;font-size:13px}

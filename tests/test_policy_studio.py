@@ -225,3 +225,38 @@ def test_compiler_exact_example_and_wire_payload(monkeypatch):
 def test_studio_examples():
     compile_query("Require memo. One payment per recipient per day. At night from 22 to 6 UTC halve the limit.")
     compile_query("Require memo. On weekends halve the limit. New recipients first 7 days maximum 20% of daily limit.")
+
+
+def test_remove_requires_both_roles_without_ai(store):
+    activate(store, {"require_memo": True, "night_hours_utc": [22, 6], "night_limit_multiplier": 0.5})
+    app = create_app(store, Service(store, None), CODES)
+    d, a = TestClient(app), TestClient(app)
+    for client, name in ((d, "director"), (a, "accountant")):
+        client.post("/login", data={"code": CODES[name]})
+    assert "no longer pending" in d.post("/policies/1/resolve", data={"action": "reject"}).text
+    data = {"rule": "night_hours_utc", "version": 1}
+    assert a.post("/policies/remove", data=data).status_code == 403
+    assert d.post("/policies/remove", data=dict(data, rule="daily_zat")).status_code == 400
+    for rid in (2, 3):
+        draft = d.post("/policies/remove", data=data)
+        assert "Request removal" in draft.text and store.policies()[2] is None
+        pending = d.post("/policies/propose", data={"token": token(draft)})
+        assert "Remove after confirmation" in pending.text
+        assert store.policies()[2]["rules"] == {"require_memo": True}
+        assert store.check(pay("night", 60, "memo"), SAT)
+        assert d.post(f"/policies/{rid}/resolve", data={"action": "confirm"}).status_code == 400
+        if rid == 2:
+            d.post("/policies/2/resolve", data={"action": "reject"})
+            assert store.policies()[2] is None and store.policies()[0] == 1
+    a.post("/policies/3/resolve", data={"action": "confirm"})
+    assert not store.check(pay("night", 60, "memo"), SAT)
+    assert store.check(pay("night", 60), SAT)
+    assert d.post("/policies/remove", data=dict(data, rule="require_memo")).status_code == 400
+    draft = d.post("/policies/remove", data={"version": 3, "rule": "require_memo"})
+    d.post("/policies/propose", data={"token": token(draft)})
+    assert store.check(pay("night", 60), SAT)
+    a.post("/policies/4/resolve", data={"action": "confirm"})
+    assert store.policies() == (4, {}, None)
+    assert not store.check(pay("night", 60), SAT)
+    assert store.check(pay("night", 101), SAT)
+    assert store.audit_intact()

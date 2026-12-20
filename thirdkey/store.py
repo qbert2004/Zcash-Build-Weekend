@@ -150,7 +150,8 @@ class Store:
         with self._write() as db:
             row = db.execute("SELECT * FROM policy_requests WHERE id=? AND state='pending'", (rid,)).fetchone()
             if not row or row["base"] != self._policy(db)[0]:
-                raise NotAllowed("No matching pending policy.")
+                raise NotAllowed("This request is no longer pending. Check the active rules below. "
+                                 "To remove an active rule, the director must request a new approval.")
             rules = validate(json.loads(row["rules"]))
             now = time.time()
             state = "approved" if approve else "rejected"
