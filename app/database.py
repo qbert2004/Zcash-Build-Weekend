@@ -9,8 +9,8 @@ from decimal import Decimal
 
 import aiosqlite
 
-from app.config import DATABASE_PATH, INVOICE_TTL_MINUTES
-from app.models import InvoiceData, InvoiceStatus, LineItem, InvoiceListItem
+from app.config import DATABASE_PATH, INVOICE_TTL_MINUTES, ZEC_MIN_CONFIRMATIONS
+from app.models import InvoiceData, InvoiceStatus, LineItem, ReceivedPayment, Refund
 
 _CREATE_TABLE = """
 CREATE TABLE IF NOT EXISTS invoices (
@@ -59,7 +59,31 @@ _NEW_COLUMNS = {
     "ai_used": "INTEGER NOT NULL DEFAULT 0",
     "pack_invoices": "INTEGER NOT NULL DEFAULT 0",
     "receipt_text": "TEXT",
+    "received_zec": "TEXT NOT NULL DEFAULT '0'",
+    "payments_json": "TEXT NOT NULL DEFAULT '[]'",
+    "refund_address": "TEXT",
 }
+
+_CREATE_REFUNDS = """
+CREATE TABLE IF NOT EXISTS refunds (
+    id TEXT PRIMARY KEY,
+    invoice_id TEXT NOT NULL,
+    address TEXT NOT NULL,
+    amount_zec TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    txids TEXT NOT NULL DEFAULT ''
+)
+"""
+
+# Invoices paid before single payments were stored: keep what is known. The wallet replaces this
+# with the exact payments when it is next asked. For old expired invoices late_zec may also hold
+# money that came in time; the wallet sorts that out the same way.
+_BACKFILL_PAYMENTS = """
+UPDATE invoices SET received_zec = payment_zec, payments_json = json_array(json_object(
+    'txid', txid, 'amount', payment_zec, 'confirmations', ?, 'late', json('false')))
+WHERE status = 'paid' AND txid IS NOT NULL
+"""
 
 # What every finished Overpay order cost, in US cents as Overpay reports it.
 _CREATE_AI_SPEND = """
@@ -89,10 +113,13 @@ async def init_db() -> None:
         await db.execute(_CREATE_TABLE)
         await db.execute(_CREATE_SIGHTINGS)
         await db.execute(_CREATE_AI_SPEND)
+        await db.execute(_CREATE_REFUNDS)
         columns = {row[1] for row in await db.execute_fetchall("PRAGMA table_info(invoices)")}
         for name, definition in _NEW_COLUMNS.items():
             if name not in columns:
                 await db.execute(f"ALTER TABLE invoices ADD COLUMN {name} {definition}")
+        if "payments_json" not in columns:
+            await db.execute(_BACKFILL_PAYMENTS, (ZEC_MIN_CONFIRMATIONS,))
         await db.commit()
 
 
@@ -132,59 +159,51 @@ async def get_invoice(invoice_id: str) -> InvoiceData | None:
         return _row_to_invoice(row)
 
 
-async def list_invoices(kind: str = "sale", limit: int = 50) -> list[InvoiceListItem]:
-    async with aiosqlite.connect(DATABASE_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute(
-            "SELECT id, merchant_name, total_kzt, payment_zec, status, created_at, late_zec FROM invoices "
-            "WHERE kind = ? ORDER BY created_at DESC LIMIT ?",
-            (kind, limit),
-        )
-        rows = await cursor.fetchall()
-        return [
-            InvoiceListItem(
-                id=row["id"],
-                merchant_name=row["merchant_name"],
-                total_kzt=Decimal(row["total_kzt"]),
-                payment_zec=Decimal(row["payment_zec"]),
-                status=InvoiceStatus(row["status"]),
-                created_at=row["created_at"],
-                late_zec=Decimal(row["late_zec"]),
-            )
-            for row in rows
-        ]
+async def list_invoices(kind: str = "sale", limit: int = 50) -> list[InvoiceData]:
+    return await _select("WHERE kind = ? ORDER BY created_at DESC LIMIT ?", (kind, limit))
 
 
-async def list_unpaid() -> list[InvoiceData]:
-    """Pending invoices, and expired ones, which can still receive a late payment."""
+async def all_invoices() -> list[InvoiceData]:
+    """Every invoice that can receive money. A paid one can still get a second payment."""
+    return await _select("WHERE status != ?", (InvoiceStatus.CANCELLED.value,))
+
+
+async def _select(where: str, values: tuple) -> list[InvoiceData]:
     async with aiosqlite.connect(DATABASE_PATH) as db:
         db.row_factory = aiosqlite.Row
-        rows = await db.execute_fetchall(
-            "SELECT * FROM invoices WHERE status IN (?, ?)",
-            (InvoiceStatus.PENDING.value, InvoiceStatus.EXPIRED.value),
-        )
+        rows = await db.execute_fetchall(f"SELECT * FROM invoices {where}", values)
         return [_row_to_invoice(row) for row in rows]
 
 
 async def mark_paid(invoice_id: str, txid: str | None) -> None:
-    """Record the payment once. Later calls keep the original time and txid."""
+    """Mark the invoice paid once. Later calls keep the original time and txid."""
     async with aiosqlite.connect(DATABASE_PATH) as db:
         await db.execute(
-            "UPDATE invoices SET status = ?, paid_at = ?, txid = ?, late_zec = '0' "
-            "WHERE id = ? AND status IN (?, ?)",
+            "UPDATE invoices SET status = ?, paid_at = ?, txid = ? WHERE id = ? AND status IN (?, ?)",
             (InvoiceStatus.PAID.value, datetime.now(timezone.utc).isoformat(), txid,
              invoice_id, InvoiceStatus.PENDING.value, InvoiceStatus.EXPIRED.value),
         )
         await db.commit()
 
 
-async def set_unpaid_status(invoice_id: str, status: InvoiceStatus, late_zec: Decimal) -> None:
+async def set_unpaid_status(invoice_id: str, status: InvoiceStatus) -> None:
     """Move an unpaid invoice between pending and expired. A paid invoice never changes."""
     async with aiosqlite.connect(DATABASE_PATH) as db:
         await db.execute(
-            "UPDATE invoices SET status = ?, late_zec = ? WHERE id = ? AND status IN (?, ?)",
-            (status.value, str(late_zec), invoice_id,
-             InvoiceStatus.PENDING.value, InvoiceStatus.EXPIRED.value),
+            "UPDATE invoices SET status = ? WHERE id = ? AND status IN (?, ?)",
+            (status.value, invoice_id, InvoiceStatus.PENDING.value, InvoiceStatus.EXPIRED.value),
+        )
+        await db.commit()
+
+
+async def save_payments(invoice_id: str, received: list[ReceivedPayment]) -> None:
+    """Store every payment to the invoice, with money that came in time and late kept apart."""
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        await db.execute(
+            "UPDATE invoices SET received_zec = ?, late_zec = ?, payments_json = ? WHERE id = ?",
+            (str(sum((p.amount for p in received if not p.late), Decimal("0"))),
+             str(sum((p.amount for p in received if p.late), Decimal("0"))),
+             json.dumps([p.model_dump(mode="json") for p in received]), invoice_id),
         )
         await db.commit()
 
@@ -209,6 +228,63 @@ async def save_receipt_text(invoice_id: str, text: str) -> None:
     async with aiosqlite.connect(DATABASE_PATH) as db:
         await db.execute("UPDATE invoices SET receipt_text = ? WHERE id = ?", (text, invoice_id))
         await db.commit()
+
+
+async def set_refund_address(invoice_id: str, address: str, payments_seen: int) -> bool:
+    """False if a payment arrived since the caller looked."""
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        cursor = await db.execute(
+            "UPDATE invoices SET refund_address = ? WHERE id = ? AND json_array_length(payments_json) = ?",
+            (address, invoice_id, payments_seen),
+        )
+        await db.commit()
+        return cursor.rowcount == 1
+
+
+async def add_refund(refund: Refund, limit: Decimal) -> bool:
+    """Save a refund unless all refunds of the invoice together would exceed the limit.
+    The check and the insert share one transaction, so two clicks cannot refund money twice."""
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        rows = await db.execute_fetchall(
+            "SELECT amount_zec FROM refunds WHERE invoice_id = ? AND status != 'cancelled'", (refund.invoice_id,)
+        )
+        if sum((Decimal(amount) for (amount,) in rows), refund.amount_zec) > limit:
+            return False
+        await db.execute(
+            "INSERT INTO refunds (id, invoice_id, address, amount_zec, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (refund.id, refund.invoice_id, refund.address, str(refund.amount_zec), refund.status, refund.created_at),
+        )
+        await db.commit()
+        return True
+
+
+async def list_refunds(invoice_id: str | None = None) -> list[Refund]:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        rows = await db.execute_fetchall(
+            "SELECT * FROM refunds WHERE ? IS NULL OR invoice_id = ? ORDER BY created_at", (invoice_id, invoice_id)
+        )
+        return [Refund(**{**dict(row), "txids": row["txids"].split()}) for row in rows]
+
+
+async def update_refund(refund: Refund) -> None:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        await db.execute(
+            "UPDATE refunds SET amount_zec = ?, status = ?, txids = ? WHERE id = ?",
+            (str(refund.amount_zec), refund.status, " ".join(refund.txids), refund.id),
+        )
+        await db.commit()
+
+
+async def cancel_refund(invoice_id: str, refund_id: str) -> bool:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        cursor = await db.execute(
+            "UPDATE refunds SET status = 'cancelled' WHERE id = ? AND invoice_id = ? AND status = 'prepared'",
+            (refund_id, invoice_id),
+        )
+        await db.commit()
+        return cursor.rowcount == 1
 
 
 async def record_ai_spend(cents: float) -> None:
@@ -273,7 +349,10 @@ def _row_to_invoice(row) -> InvoiceData:
         # Invoices made before expiry existed get the usual time from their creation.
         expires_at=row["expires_at"] or default_expiry(row["created_at"]),
         paid_at=row["paid_at"],
+        received_zec=Decimal(row["received_zec"]),
         late_zec=Decimal(row["late_zec"]),
+        payments=json.loads(row["payments_json"]),
+        refund_address=row["refund_address"],
         ai_cost_cents=row["ai_cost_cents"] or 0,
         kind=row["kind"],
         ai_used=bool(row["ai_used"]),

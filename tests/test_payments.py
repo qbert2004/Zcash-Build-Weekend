@@ -1,6 +1,7 @@
 """Payment detection: an invoice is paid only when the wallet says so."""
 
 import asyncio
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -417,3 +418,101 @@ def test_no_service_fee(shop):
     assert D(invoice["payment_zec"]) == D(invoice["total_zec"]) == D("0.01")
     for page in (f"/invoice/{invoice['id']}", f"/checkout/{invoice['id']}"):
         assert "service fee" not in shop.get(page).text.lower()
+
+
+def check(shop, invoice):
+    shop.get("/")
+    return payments.reconcile(asyncio.run(database.get_invoice(invoice["id"])))
+
+
+@pytest.mark.parametrize("in_time, late, outcome, to_settle", [
+    ([], [], "expired", "0"),
+    (["0.004"], [], "underpaid", "0.004"),
+    (["0.01"], [], "paid", "0"),
+    (["0.004", "0.006"], [], "paid", "0"),
+    (["0.015"], [], "overpaid", "0.005"),
+    (["0.01"], ["0.01"], "overpaid", "0.01"),
+    ([], ["0.01"], "late", "0.01"),
+    (["0.004"], ["0.006"], "late", "0.01"),
+])
+def test_reconcile_closed_invoice(shop, in_time, late, outcome, to_settle):
+    invoice = new_invoice(shop)  # 1000 KZT at 100000 KZT per ZEC
+    assert D(invoice["payment_zec"]) == D("0.01")
+    for amount in in_time:
+        shop.zecd.receive(invoice["address"], D(amount), 3)
+    shop.get("/")
+    shop.clock.advance(16)
+    for amount in late:
+        shop.zecd.receive(invoice["address"], D(amount), 3)
+    result = check(shop, invoice)
+    received, after = sum(map(D, in_time), D(0)), sum(map(D, late), D(0))
+    assert (result.outcome, result.received, result.late) == (outcome, received, after)
+    assert result.difference == received + after - D("0.01")
+    assert result.to_settle == D(to_settle) and result.closed
+    assert result.txids == [f"tx{i}" for i in range(len(in_time + late))]
+
+
+def test_reconcile_open_invoice(shop):
+    invoice = new_invoice(shop)
+    assert check(shop, invoice).outcome == "waiting"
+    shop.zecd.receive(invoice["address"], D("0.004"), 3)
+    result = check(shop, invoice)
+    assert (result.outcome, result.closed, result.to_settle) == ("underpaid", False, 0)
+    shop.zecd.receive(invoice["address"], D("0.006"), 0)
+    assert check(shop, invoice).outcome == "confirming"
+
+
+def test_second_payment_after_paid_is_seen_and_both_are_on_the_receipt(shop):
+    invoice = new_invoice(shop)
+    shop.zecd.receive(invoice["address"], D("0.01"), 3)
+    assert check(shop, invoice).outcome == "paid"
+    paid_at = shop.get(f"/api/invoice/{invoice['id']}").json()["paid_at"]
+    shop.zecd.receive(invoice["address"], D("0.01"), 0)
+    assert check(shop, invoice).outcome == "overpaid"
+    saved = shop.get(f"/api/invoice/{invoice['id']}").json()
+    assert (saved["status"], saved["paid_at"], saved["txid"]) == ("paid", paid_at, "tx0")
+    receipt = shop.get(f"/receipt/{invoice['id']}").text
+    assert "tx0" in receipt and "tx1" in receipt and "more than the invoice" in receipt
+
+    shop.zecd.transactions[1]["confirmations"] = -1  # it never made it into a block
+    assert check(shop, invoice).outcome == "paid"
+
+
+def test_confirmed_money_survives_a_wallet_that_is_still_syncing(shop):
+    invoice = new_invoice(shop)
+    shop.zecd.receive(invoice["address"], D("0.012"), 3)
+    check(shop, invoice)
+    shop.zecd.transactions.clear()
+    assert check(shop, invoice).received == D("0.012")
+
+
+def test_old_database_gets_exact_payments_from_the_wallet(shop):
+    """A database from before single payments were stored."""
+    paid, late = new_invoice(shop), new_invoice(shop)
+    with sqlite3.connect(database.DATABASE_PATH) as db:
+        db.execute("UPDATE invoices SET status='paid', txid='tx1' WHERE id=?", (paid["id"],))
+        db.execute("UPDATE invoices SET status='expired', late_zec='0.007' WHERE id=?", (late["id"],))
+        db.execute("ALTER TABLE invoices DROP COLUMN payments_json")
+        db.execute("ALTER TABLE invoices DROP COLUMN received_zec")
+    asyncio.run(database.init_db())
+    kept = payments.reconcile(asyncio.run(database.get_invoice(paid["id"])))
+    assert (kept.outcome, kept.received, kept.txids) == ("paid", D("0.01"), ["tx1"])
+
+    shop.zecd.receive(paid["address"], D("0.004"), 9)
+    shop.zecd.receive(paid["address"], D("0.006"), 9)
+    shop.zecd.receive(late["address"], D("0.004"), 9)
+    shop.get("/")
+    shop.clock.advance(16)
+    shop.zecd.receive(late["address"], D("0.003"), 9)
+    assert check(shop, paid).txids == ["tx0", "tx1"]
+    fixed = check(shop, late)
+    assert (fixed.outcome, fixed.received, fixed.late) == ("late", D("0.004"), D("0.003"))
+
+
+def test_simulated_payment_reconciles_as_simulated(shop, monkeypatch):
+    monkeypatch.setattr(main, "DEMO_MODE", True)
+    monkeypatch.setattr(payments, "DEMO_MODE", True)
+    invoice = new_invoice(shop)
+    shop.post(f"/invoice/{invoice['id']}/pay")
+    result = check(shop, invoice)
+    assert (result.outcome, result.simulated, result.txids, result.to_settle) == ("paid", True, [], 0)

@@ -6,6 +6,7 @@
         <h1>Merchant Dashboard</h1>
         <p>Create AI-powered invoices, accept Zcash payments privately.</p>
         <a href="/create" class="btn btn-primary btn-large">+ New Invoice</a>
+        <a href="/report" class="btn btn-outline btn-large">Report</a>
     </div>
 
     {% if not has_token %}
@@ -109,7 +110,7 @@
                     <td>{{ "%.8f" | format(inv.payment_zec|float) }}</td>
                     <td>
                         <span class="badge badge-{{ inv.status.value }}">{{ inv.status.value }}</span>
-                        {% if inv.late_zec > 0 %}<span class="badge badge-pending" title="Money arrived after the invoice expired">late payment</span>{% endif %}
+                        {% if checks[inv.id].to_settle > 0 %}<span class="badge badge-pending" title="Money arrived that does not match the invoice">{{ "late payment" if checks[inv.id].outcome == "late" else checks[inv.id].outcome }}</span>{% endif %}
                     </td>
                     <td>{{ inv.created_at[:16] }}</td>
                     <td>

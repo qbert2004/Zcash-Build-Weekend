@@ -33,6 +33,16 @@ class Payment:
     time: int = 0
 
 
+@dataclass(frozen=True)
+class SentPayment:
+    address: str
+    txid: str
+    amount: Decimal
+    confirmations: int  # -1: the transaction expired and can never confirm
+    memo: str = ""
+    time: int = 0
+
+
 def _url(wallet: str) -> str:
     return f"{ZECD_RPC_URL.rstrip('/')}/wallet/{wallet}" if wallet else ZECD_RPC_URL
 
@@ -77,18 +87,42 @@ async def new_address(wallet: str = ZECD_WALLET) -> str:
 
 async def received_payments(wallet: str = ZECD_WALLET) -> list[Payment]:
     """Every unexpired payment the wallet received, including unconfirmed ones."""
+    return [
+        Payment(entry["address"], entry["txid"], Decimal(entry["amount"]), entry["confirmations"],
+                int(entry.get("time") or 0))
+        for entry in await _history(wallet)
+        # -1 confirmations means the transaction expired and can never confirm.
+        if entry["category"] == "receive" and entry["confirmations"] >= 0
+    ]
+
+
+async def sent_payments(wallet: str = ZECD_WALLET) -> list[SentPayment]:
+    """Every payment made from this wallet. A full viewing key shows those too, with their memos,
+    although the spending happens in another wallet."""
+    return [
+        SentPayment(entry.get("address") or "", entry["txid"], abs(Decimal(entry["amount"])),
+                    entry["confirmations"], entry.get("memoStr") or "", int(entry.get("time") or 0))
+        for entry in await _history(wallet)
+        if entry["category"] == "send"
+    ]
+
+
+async def _history(wallet: str) -> list[dict[str, Any]]:
     await _require_safe_wallet(wallet)
-    payments = []
-    skip = 0
+    entries: list[dict[str, Any]] = []
     while True:
-        page = await _rpc("listtransactions", "*", _PAGE_SIZE, skip, wallet=wallet)
-        payments += [
-            Payment(entry["address"], entry["txid"], Decimal(entry["amount"]), entry["confirmations"],
-                    int(entry.get("time") or 0))
-            for entry in page
-            # -1 confirmations means the transaction expired and can never confirm.
-            if entry["category"] == "receive" and entry["confirmations"] >= 0
-        ]
+        page = await _rpc("listtransactions", "*", _PAGE_SIZE, len(entries), wallet=wallet)
+        entries += page
         if len(page) < _PAGE_SIZE:
-            return payments
-        skip += _PAGE_SIZE
+            return entries
+
+
+async def is_shielded_address(address: str, wallet: str = ZECD_WALLET) -> bool:
+    """Valid on testnet, and able to receive privately (not a transparent-only address)."""
+    await _require_safe_wallet(wallet)
+    result = await _rpc("validateaddress", address, wallet=wallet)
+    return bool(result.get("isvalid")) and bool({"orchard", "sapling"} & set(result.get("receiver_types") or []))
+
+
+async def is_own_address(address: str, wallet: str = ZECD_WALLET) -> bool:
+    return bool((await _rpc("getaddressinfo", address, wallet=wallet)).get("ismine"))

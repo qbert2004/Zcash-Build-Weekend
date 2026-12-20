@@ -7,14 +7,14 @@ on the invoice for the merchant to see, but it never marks the invoice paid by i
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
 
 from app import database as db
 from app import zecd_client
 from app.config import DEMO_MODE, ZEC_MIN_CONFIRMATIONS, ZECD_WALLET, ZECD_ZECPAY_WALLET
-from app.models import InvoiceData, InvoiceStatus
+from app.models import InvoiceData, InvoiceStatus, ReceivedPayment
 
 ZERO = Decimal("0")
 
@@ -26,6 +26,29 @@ class PaymentState:
     confirmations: int = 0
     required_confirmations: int = ZEC_MIN_CONFIRMATIONS
     late: Decimal = ZERO  # seen after the invoice expired, not counted
+
+
+@dataclass(frozen=True)
+class Reconciliation:
+    """What an invoice asked for against what its address received."""
+    outcome: str  # waiting | confirming | paid | underpaid | overpaid | late | expired
+    due: Decimal
+    received: Decimal  # seen before the invoice expired
+    late: Decimal  # seen after
+    difference: Decimal  # received + late - due: negative if money is missing
+    txids: list[str]
+    closed: bool  # paid or expired, so the outcome changes only if more money arrives
+    simulated: bool = False  # demo mode: no Zcash was sent
+    payments: list[ReceivedPayment] = field(default_factory=list)
+
+    @property
+    def to_settle(self) -> Decimal:
+        """Money the shop holds without a sale behind it."""
+        if not self.closed:
+            return ZERO
+        if self.outcome in ("paid", "overpaid"):
+            return max(ZERO, self.difference)
+        return self.received + self.late
 
 
 def now() -> datetime:
@@ -72,22 +95,74 @@ def first_seen(payment: zecd_client.Payment, at: datetime) -> datetime:
     return at
 
 
-async def _apply(invoice: InvoiceData, wallet_payments: list[zecd_client.Payment]) -> PaymentState:
-    at = now()
-    mine = [p for p in wallet_payments if p.address == invoice.address]
-    seen = await db.record_sightings(invoice.address, {p.txid: first_seen(p, at) for p in mine})
-    state, txid = evaluate(
-        invoice.payment_zec, invoice.address, mine,
-        datetime.fromisoformat(invoice.expires_at), seen, at,
+def reconcile(invoice: InvoiceData) -> Reconciliation:
+    """Compare an invoice with the money recorded for it. Does not ask the wallet."""
+    due, received, late = invoice.payment_zec, invoice.received_zec, invoice.late_zec
+    paid = invoice.status == InvoiceStatus.PAID
+    simulated = paid and invoice.txid is None
+    if simulated:
+        received = due
+    expired = invoice.status == InvoiceStatus.EXPIRED or (
+        received < due and now() > datetime.fromisoformat(invoice.expires_at)
     )
+    if paid:
+        outcome = "overpaid" if received + late > due else "paid"
+    elif expired and late > 0:
+        outcome = "late"
+    elif received >= due:
+        outcome = "confirming"
+    elif received > 0:
+        outcome = "underpaid"
+    else:
+        outcome = "expired" if expired else "waiting"
+    return Reconciliation(
+        outcome=outcome, due=due, received=received, late=late, difference=received + late - due,
+        txids=list(dict.fromkeys(p.txid for p in invoice.payments)),
+        closed=paid or expired, simulated=simulated, payments=invoice.payments,
+    )
+
+
+async def _apply(invoice: InvoiceData, mine: list[zecd_client.Payment]) -> PaymentState:
+    """Record the payments the wallet has for this invoice, and what they mean for its status."""
+    at = now()
+    expires_at = datetime.fromisoformat(invoice.expires_at)
+    if invoice.status != InvoiceStatus.PENDING:
+        # A wallet that is still syncing must not erase money it already confirmed.
+        known = {p.txid for p in mine}
+        mine = mine + [
+            zecd_client.Payment(invoice.address, p.txid, p.amount, p.confirmations)
+            for p in invoice.payments if p.txid not in known and p.confirmations >= ZEC_MIN_CONFIRMATIONS
+        ]
+    seen = await db.record_sightings(invoice.address, {p.txid: first_seen(p, at) for p in mine})
+    state, txid = evaluate(invoice.payment_zec, invoice.address, mine, expires_at, seen, at)
+
+    recorded = [
+        ReceivedPayment(txid=p.txid, amount=p.amount, late=seen[p.txid] > expires_at,
+                        confirmations=min(p.confirmations, ZEC_MIN_CONFIRMATIONS))
+        for p in mine
+    ]
+    if recorded != invoice.payments:
+        await db.save_payments(invoice.id, recorded)
+    if invoice.status == InvoiceStatus.PAID:
+        return state
     if txid:
         await db.mark_paid(invoice.id, txid)
     elif state.status == "expired":
-        await db.set_unpaid_status(invoice.id, InvoiceStatus.EXPIRED, state.received + state.late)
+        await db.set_unpaid_status(invoice.id, InvoiceStatus.EXPIRED)
     elif invoice.status == InvoiceStatus.EXPIRED:
         # The wallet caught up and found a payment made in time.
-        await db.set_unpaid_status(invoice.id, InvoiceStatus.PENDING, ZERO)
+        await db.set_unpaid_status(invoice.id, InvoiceStatus.PENDING)
     return state
+
+
+def _settled(invoice: InvoiceData, mine: list[zecd_client.Payment]) -> bool:
+    """Nothing new to record: the invoice is closed and every payment is already confirmed."""
+    confirmed = {(p.txid, p.amount) for p in invoice.payments if p.confirmations >= ZEC_MIN_CONFIRMATIONS}
+    return (
+        invoice.status != InvoiceStatus.PENDING
+        and all((p.txid, p.amount) in confirmed for p in invoice.payments)
+        and all((p.txid, p.amount) in confirmed for p in mine)
+    )
 
 
 def wallet_for(invoice: InvoiceData) -> str:
@@ -98,17 +173,21 @@ def wallet_for(invoice: InvoiceData) -> str:
 async def refresh(invoice: InvoiceData) -> PaymentState:
     """Check the wallet and record the payment once it is confirmed. Raises WalletError."""
     if invoice.status == InvoiceStatus.PAID:
-        return PaymentState("paid", invoice.payment_zec, ZEC_MIN_CONFIRMATIONS)
-    if DEMO_MODE:
-        return await _apply(invoice, [])
-    return await _apply(invoice, await zecd_client.received_payments(wallet_for(invoice)))
+        return PaymentState("paid", reconcile(invoice).received, ZEC_MIN_CONFIRMATIONS, late=invoice.late_zec)
+    received = [] if DEMO_MODE else await zecd_client.received_payments(wallet_for(invoice))
+    return await _apply(invoice, [p for p in received if p.address == invoice.address])
 
 
-async def refresh_unpaid() -> None:
-    """Check every unpaid invoice, even if the customer closed the checkout page."""
-    by_wallet: dict[str, list[zecd_client.Payment]] = {}
-    for invoice in await db.list_unpaid():
+async def refresh_all() -> None:
+    """Check every invoice, even if the customer closed the checkout page. Paid ones too: a
+    second payment to the same address is an overpayment the shop must see."""
+    by_wallet: dict[str, dict[str, list[zecd_client.Payment]]] = {}
+    for invoice in await db.all_invoices():
         wallet = wallet_for(invoice)
         if wallet not in by_wallet:
-            by_wallet[wallet] = [] if DEMO_MODE else await zecd_client.received_payments(wallet)
-        await _apply(invoice, by_wallet[wallet])
+            by_wallet[wallet] = {}
+            for payment in [] if DEMO_MODE else await zecd_client.received_payments(wallet):
+                by_wallet[wallet].setdefault(payment.address, []).append(payment)
+        mine = by_wallet[wallet].get(invoice.address, [])
+        if not _settled(invoice, mine):
+            await _apply(invoice, mine)

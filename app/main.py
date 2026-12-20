@@ -14,18 +14,18 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 _APP_DIR = Path(__file__).resolve().parent
 
 from app import database as db
-from app import overpay_client, payments, zecd_client
+from app import overpay_client, payments, refunds, report, zecd_client
 from app.ai_service import AiUnavailable, InvoiceParseError, generate_receipt_text, parse_invoice_description
 from app.config import (
     AI_PACK_INVOICES, AI_PACK_PRICE_ZEC, AI_TRIAL_INVOICES, DEMO_MODE, INVOICE_TTL_MINUTES,
-    OVERPAY_TOKEN, PAYMENT_POLL_SECONDS, ZECD_ZECPAY_WALLET,
+    OVERPAY_TOKEN, PAYMENT_POLL_SECONDS, ZEC_MIN_CONFIRMATIONS, ZECD_ZECPAY_WALLET,
 )
 from app.exchange import RateUnavailable, get_zec_kzt_rate, kzt_to_zec
 from app.models import CreateInvoiceRequest, InvoiceData, InvoiceStatus, LineItem
@@ -38,12 +38,13 @@ from app.zcash_utils import (
 
 
 async def _watch_payments() -> None:
-    """Ask the wallet about open invoices regularly, so the time each payment was first seen
+    """Ask the wallet about invoices regularly, so the time each payment was first seen
     is recorded even when no page is open. That time decides whether it beat the expiry."""
     while True:
         await asyncio.sleep(PAYMENT_POLL_SECONDS)
         try:
-            await payments.refresh_unpaid()
+            await payments.refresh_all()
+            await refunds.refresh()
         except zecd_client.WalletError as error:
             print(f"Wallet error: {error}")
 
@@ -65,11 +66,13 @@ app = FastAPI(title="ZecPay AI", version="1.0.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(_APP_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(_APP_DIR / "templates"))
 templates.env.globals["demo_mode"] = DEMO_MODE
+templates.env.filters["zec"] = "{:.8f}".format  # never 1E-8
 
 # Longer text would not fit in the payment QR code or is not a sale description.
 _MAX_NAME, _MAX_DESCRIPTION = 60, 2000
 _MAX_TOTAL_KZT = Decimal("1000000000")
-templates.env.globals.update(max_name=_MAX_NAME, max_description=_MAX_DESCRIPTION)
+templates.env.globals.update(max_name=_MAX_NAME, max_description=_MAX_DESCRIPTION,
+                             min_confirmations=ZEC_MIN_CONFIRMATIONS)
 
 _RATE_MESSAGE = "The ZEC exchange rate is unavailable, so no invoice was created. Please try again shortly."
 
@@ -106,17 +109,24 @@ def _render(request: Request, name: str, context: dict | None = None, status_cod
     return templates.TemplateResponse(request, name, context=ctx, status_code=status_code)
 
 
-@app.get("/", response_class=HTMLResponse)
-async def index(request: Request):
-    wallet_error = None
+async def _refresh_or_explain() -> str | None:
+    """Ask the wallet about every invoice and refund. If it is down, return the warning to show."""
     try:
-        await payments.refresh_unpaid()
+        await payments.refresh_all()
+        await refunds.refresh()
     except zecd_client.WalletError as error:
         print(f"Wallet error: {error}")
-        wallet_error = _wallet_message(error)
+        return _wallet_message(error)
+    return None
+
+
+@app.get("/", response_class=HTMLResponse)
+async def index(request: Request):
+    wallet_error = await _refresh_or_explain()
     invoices = await db.list_invoices()
     return _render(request, "index.html", {
         "invoices": invoices,
+        "checks": {row.invoice.id: row for row in report.make_rows(invoices, await db.list_refunds())},
         "has_token": bool(OVERPAY_TOKEN),
         "wallet_error": wallet_error,
         "account": await db.ai_account(AI_TRIAL_INVOICES),
@@ -319,7 +329,58 @@ async def view_invoice(request: Request, invoice_id: str):
     invoice = await db.get_invoice(invoice_id)
     if not invoice:
         return _render(request, "error.html", {"message": "Invoice not found"}, status_code=404)
-    return _render(request, "invoice.html", {"invoice": invoice, "expired": _is_expired(invoice)})
+    wallet_error = None
+    made = await db.list_refunds(invoice_id)
+    if any(refund.status in ("prepared", "sent") for refund in made):
+        wallet_error = await _refresh_or_explain()
+        invoice, made = await db.get_invoice(invoice_id), await db.list_refunds(invoice_id)
+    unpaid = next((refund for refund in made if refund.status == "prepared"), None)
+    row = report.make_rows([invoice], made)[0]
+    return _render(request, "invoice.html", {
+        "invoice": invoice,
+        "expired": _is_expired(invoice),
+        "check": row.check,
+        "to_settle": row.to_settle,
+        "refunds": made,
+        "refunds_open": any(refund.status in ("prepared", "sent") for refund in made),
+        "unpaid_refund": unpaid,
+        "unpaid_request": refunds.payment_request(unpaid) if unpaid else None,
+        "refund_available": refunds.available(invoice, made),
+        "refund_suggested": refunds.suggested(invoice, made),
+        "over_refunded": row.over_refunded,
+        "wallet_error": wallet_error,
+    })
+
+
+@app.exception_handler(refunds.RefundError)
+async def refund_refused(request: Request, error: refunds.RefundError):
+    return _render(request, "error.html", {"message": str(error)}, status_code=400)
+
+
+@app.post("/invoice/{invoice_id}/refund-address")
+async def set_refund_address(request: Request, invoice_id: str, address: str = Form(""), page: str = Form("checkout")):
+    invoice = await db.get_invoice(invoice_id)
+    if DEMO_MODE or not invoice:
+        return _render(request, "error.html", {"message": "Invoice not found"}, status_code=404)
+    await refunds.set_address(invoice, address)
+    return RedirectResponse(url=f"/{'invoice' if page == 'invoice' else 'checkout'}/{invoice_id}", status_code=303)
+
+
+@app.post("/invoice/{invoice_id}/refund")
+async def prepare_refund(request: Request, invoice_id: str, amount: str = Form("")):
+    """Prepare a payment link. The shop pays it from its own wallet: this site cannot spend."""
+    if not await db.get_invoice(invoice_id):
+        return _render(request, "error.html", {"message": "Invoice not found"}, status_code=404)
+    await payments.refresh_all()
+    await refunds.refresh()
+    await refunds.prepare(await db.get_invoice(invoice_id), amount)
+    return RedirectResponse(url=f"/invoice/{invoice_id}#refund", status_code=303)
+
+
+@app.post("/invoice/{invoice_id}/refund/{refund_id}/cancel")
+async def cancel_refund(invoice_id: str, refund_id: str):
+    await refunds.cancel(invoice_id, refund_id)
+    return RedirectResponse(url=f"/invoice/{invoice_id}#refund", status_code=303)
 
 
 @app.get("/checkout/{invoice_id}", response_class=HTMLResponse)
@@ -331,6 +392,7 @@ async def checkout(request: Request, invoice_id: str):
         "invoice": invoice,
         "expired": _is_expired(invoice),
         "ttl_minutes": INVOICE_TTL_MINUTES,
+        "refunds": await db.list_refunds(invoice_id),
     })
 
 
@@ -360,9 +422,13 @@ async def receipt(request: Request, invoice_id: str):
         receipt_text = await _write_receipt(invoice)
         await db.save_receipt_text(invoice.id, receipt_text)
 
+    made = await db.list_refunds(invoice_id)
     return _render(request, "receipt.html", {
         "invoice": invoice,
         "receipt_text": receipt_text,
+        "check": payments.reconcile(invoice),
+        "to_settle": report.make_rows([invoice], made)[0].to_settle,
+        "refunds": made,
     })
 
 
@@ -399,6 +465,27 @@ async def api_payment(invoice_id: str):
         return JSONResponse({"error": "not found"}, status_code=404)
     state = await payments.refresh(invoice)
     return {**asdict(state), "received": str(state.received), "late": str(state.late)}
+
+
+@app.get("/report", response_class=HTMLResponse)
+async def view_report(request: Request, period: str = "today"):
+    wallet_error = await _refresh_or_explain()
+    return _render(request, "report.html", {
+        "report": await report.build(period if period in report.PERIODS else "today"),
+        "periods": report.PERIODS,
+        "wallet_error": wallet_error,
+    })
+
+
+@app.get("/report.csv")
+async def download_report(period: str = "today", excel: bool = False):
+    stale = "-may-be-out-of-date" if await _refresh_or_explain() else ""
+    period = period if period in report.PERIODS else "today"
+    name = f"report-{payments.now().astimezone(report.KAZAKHSTAN):%Y-%m-%d}-{period}{stale}.csv"
+    return Response(
+        report.to_csv(await report.build(period), excel).encode("utf-8"), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @app.get("/api/rate")

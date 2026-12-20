@@ -154,6 +154,20 @@ AI does not check payments, and so does every decision.
 `scripts/eval_ai.py` measures the AI reviewer on 12 labelled payments and the reports on 4 labelled histories,
 with real Overpay credits.
 
+## Overpay
+
+Both parts of the project buy AI from the [Overpay inference API](https://overpay.com/docs/services/inference)
+through one client, `app/overpay_client.py`. ThirdKey tries two backup models if the first one fails.
+
+| Where | What the AI does | If Overpay does not answer |
+|---|---|---|
+| ThirdKey, `thirdkey/reviewer.py` | Second look at a payment that passed every rule. It can only refuse | No signature, the two people decide |
+| ThirdKey, `thirdkey/analyst.py` | Reads the payment history and reports what looks strange. It cannot pay or change rules | The page shows the facts counted by code and says that the AI did not answer |
+| ZecPay AI, `app/ai_service.py` | Turns a typed sale into an invoice, writes the receipt text | The merchant enters the total. No price is guessed |
+
+On 19 December 2026 ZecPay AI got three paid answers through this client, for $0.00036 in total. On 20 December
+Overpay accepted our token but rejected every order, see [Limitations](#limitations).
+
 ## Privacy and security
 
 - The AI never receives addresses. Emails, phone numbers and long keys are cut from memos. Recipient names,
@@ -211,15 +225,28 @@ its cost is not measured yet, so the fee is an example and not a calculated pric
   (its license: `scripts/live/ZAFE-LICENSE-MIT`).
 - The local chain is [ths](https://github.com/zcashlabs/thus-spoke-zakura) (MIT).
 - Ours: `thirdkey/` (rules, ledger, AI review, signer link, panel), the live tests and the Overpay client.
-- `app/` is ZecPay AI, the team's merchant checkout with real testnet payments. It has its own
+- `app/` is ZecPay AI, the team's merchant checkout with real testnet payments and refunds. It has its own
   documentation in [docs/ZECPAY.md](docs/ZECPAY.md). ThirdKey shares its Overpay client.
 - A significant part of the code and this text was generated with Claude (Anthropic) under the team's
   direction.
+
+What the team decided and did:
+
+- Chose the problem. We started with a checkout, dropped an idea about verifying documents, and added ThirdKey,
+  which was Amirkhan's idea.
+- Set the rules the code must follow: the shop's website must never be able to spend, test money only, and the
+  AI may refuse a payment but never approve one past the limits.
+- Set up the Overpay account, its credits and the testnet coins used in the checks.
+- Found while trying the checkout that it made up prices when the AI was down, and had it fixed. Now it asks
+  the merchant for the total.
 
 ## Team and submission
 
 | | |
 |---|---|
-| Team | *add names* |
+| Sanzhar Mussainov | Zcash payments: testnet wallets, watch-only site, refunds, sales report |
+| Amirkhan Zhanbosynov | ThirdKey: rules, signer, website and attack lab; first version of ZecPay AI |
+| Akberen Boribek | Demo and submission |
+| Islam Mukhambetkali | User testing |
 | Demo video | *add Telegram link* |
 | Commit | *add the full hash in the submission form* |

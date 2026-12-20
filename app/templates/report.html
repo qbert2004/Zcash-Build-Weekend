@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Report — ZecPay AI{% endblock %}
+{% block content %}
+<div class="dashboard">
+    <h1>Sales and reconciliation</h1>
+    <div class="actions-row">
+        {% for key, name in periods.items() %}
+        <a href="/report?period={{ key }}" class="btn btn-sm {{ 'btn-primary' if key == report.period else 'btn-outline' }}">{{ name }}</a>
+        {% endfor %}
+    </div>
+
+    {% if wallet_error %}
+    <div class="alert alert-warning"><strong>May be out of date:</strong> the wallet did not answer, so payments that arrived since the last check are missing. {{ wallet_error }}</div>
+    {% endif %}
+    {% if report.older_problems %}
+    <div class="alert alert-warning">{{ report.older_problems }} more invoice(s) outside this period need attention. <a href="/report?period=all">Show all</a></div>
+    {% endif %}
+
+    {% if report.over_refunded %}
+    <div class="alert alert-warning"><strong>{{ report.over_refunded | zec }} ZEC refunded beyond what was received.</strong> A refund may have been paid twice. Open the invoices marked below.</div>
+    {% endif %}
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <span class="stat-value">{{ "%.2f" | format(report.sales_kzt) }} ₸</span>
+            <span class="stat-label">{{ report.sales | length }} paid sale(s){% if report.net_kzt != report.sales_kzt %}; {{ "%.2f" | format(report.net_kzt) }} ₸ after refunds{% endif %}</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-value">{{ report.sales_zec | zec }}</span>
+            <span class="stat-label">ZEC for those sales</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-value">{{ report.refunded | zec }}</span>
+            <span class="stat-label">ZEC refunded</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-value">{{ report.problems | length }}</span>
+            <span class="stat-label">need attention: {{ report.to_settle | zec }} ZEC to settle</span>
+        </div>
+    </div>
+    {% if report.simulated %}
+    <div class="alert alert-warning">{{ report.simulated | length }} simulated payment(s) are listed but not counted: no Zcash was sent.</div>
+    {% endif %}
+
+    {% if report.rows %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Paid or created (UTC+5)</th><th>Invoice #</th><th>Result</th><th>To settle</th><th>Total (KZT)</th>
+                    <th>Due (ZEC)</th><th>In time</th><th>Late</th><th>Difference</th><th>Refunded</th><th>Transactions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in report.rows %}
+                <tr>
+                    <td>{{ row.at.strftime("%Y-%m-%d %H:%M") }}</td>
+                    <td><a href="/invoice/{{ row.invoice.id }}">{{ row.invoice.id }}</a></td>
+                    <td>
+                        <span class="badge badge-{{ 'paid' if row.is_sale and not row.is_problem else 'expired' if row.check.outcome == 'expired' else 'pending' }}">{{ row.check.outcome }}</span>
+                        {% if row.check.simulated %}<span class="badge badge-pending">simulated</span>{% endif %}
+                        {% if row.over_refunded %}<span class="badge badge-pending">refunded too much</span>{% endif %}
+                    </td>
+                    <td>{{ row.to_settle | zec if row.to_settle else "—" }}</td>
+                    <td>{{ "%.2f" | format(row.invoice.total_kzt) }}</td>
+                    <td>{{ row.check.due | zec }}</td>
+                    <td>{{ row.check.received | zec }}</td>
+                    <td>{{ row.check.late | zec }}</td>
+                    <td>{{ row.check.difference | zec }}</td>
+                    <td>{{ row.refunded | zec }}</td>
+                    <td>{% for txid in row.check.txids %}<code title="{{ txid }}">{{ txid[:10] }}…</code> {% endfor %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="actions-row">
+        <a href="/report.csv?period={{ report.period }}" class="btn btn-outline">Download CSV</a>
+        <a href="/report.csv?period={{ report.period }}&excel=1" class="btn btn-outline">CSV for Excel in Kazakhstan</a>
+        <a href="/" class="btn btn-outline">Back to Dashboard</a>
+    </div>
+    {% else %}
+    <div class="empty-state"><p>No invoices in this period.</p></div>
+    {% endif %}
+    <p class="small">KZT amounts use the rate each invoice held. AI invoice packs are paid to ZecPay, so they are not sales. This is not a tax document.</p>
+</div>
+{% endblock %}
