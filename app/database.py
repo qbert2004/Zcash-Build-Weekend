@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import aiosqlite
 
-from app.config import DATABASE_PATH
+from app.config import DATABASE_PATH, INVOICE_TTL_MINUTES
 from app.models import InvoiceData, InvoiceStatus, LineItem, InvoiceListItem
 
 _CREATE_TABLE = """
@@ -28,14 +29,70 @@ CREATE TABLE IF NOT EXISTS invoices (
     status TEXT NOT NULL DEFAULT 'pending',
     created_at TEXT NOT NULL,
     paid_at TEXT,
-    ai_cost_cents REAL DEFAULT 0
+    ai_cost_cents REAL DEFAULT 0,
+    address TEXT NOT NULL DEFAULT '',
+    txid TEXT,
+    expires_at TEXT,
+    late_zec TEXT NOT NULL DEFAULT '0'
 )
 """
+
+# When the app first saw each payment, so a payment seen before the invoice expired still
+# counts if it confirms later. zecd forgets mempool times when it restarts, and replaces them
+# with the block time once a transaction is mined.
+_CREATE_SIGHTINGS = """
+CREATE TABLE IF NOT EXISTS sightings (
+    address TEXT NOT NULL,
+    txid TEXT NOT NULL,
+    seen_at TEXT NOT NULL,
+    PRIMARY KEY (address, txid)
+)
+"""
+
+# Columns added after the first release, for databases created before them.
+_NEW_COLUMNS = {
+    "address": "TEXT NOT NULL DEFAULT ''",
+    "txid": "TEXT",
+    "expires_at": "TEXT",
+    "late_zec": "TEXT NOT NULL DEFAULT '0'",
+    "kind": "TEXT NOT NULL DEFAULT 'sale'",
+    "ai_used": "INTEGER NOT NULL DEFAULT 0",
+    "pack_invoices": "INTEGER NOT NULL DEFAULT 0",
+    "receipt_text": "TEXT",
+}
+
+# What every finished Overpay order cost, in US cents as Overpay reports it.
+_CREATE_AI_SPEND = """
+CREATE TABLE IF NOT EXISTS ai_spend (
+    at TEXT NOT NULL,
+    cents REAL NOT NULL
+)
+"""
+
+
+@dataclass(frozen=True)
+class AiAccount:
+    trial: int
+    bought: int  # AI invoices from paid packs
+    used: int  # invoices parsed by AI
+    earned_zec: Decimal  # paid to ZecPay for packs
+    spent_cents: float  # paid to Overpay for AI
+    ai_orders: int
+
+    @property
+    def left(self) -> int:
+        return max(0, self.trial + self.bought - self.used)
 
 
 async def init_db() -> None:
     async with aiosqlite.connect(DATABASE_PATH) as db:
         await db.execute(_CREATE_TABLE)
+        await db.execute(_CREATE_SIGHTINGS)
+        await db.execute(_CREATE_AI_SPEND)
+        columns = {row[1] for row in await db.execute_fetchall("PRAGMA table_info(invoices)")}
+        for name, definition in _NEW_COLUMNS.items():
+            if name not in columns:
+                await db.execute(f"ALTER TABLE invoices ADD COLUMN {name} {definition}")
         await db.commit()
 
 
@@ -48,15 +105,18 @@ async def save_invoice(invoice: InvoiceData) -> None:
             """INSERT INTO invoices
                (id, merchant_name, customer_name, items_json, total_kzt, total_zec,
                 zec_kzt_rate, service_fee_zec, payment_zec, payment_uri, qr_code,
-                memo, status, created_at, ai_cost_cents)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                memo, status, created_at, ai_cost_cents, address, expires_at,
+                kind, ai_used, pack_invoices)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 invoice.id, invoice.merchant_name, invoice.customer_name,
                 items_json, str(invoice.total_kzt), str(invoice.total_zec),
-                str(invoice.zec_kzt_rate), str(invoice.service_fee_zec),
+                # service_fee_zec: the old 0.5% fee, no longer charged
+                str(invoice.zec_kzt_rate), "0",
                 str(invoice.payment_zec), invoice.payment_uri, invoice.qr_code,
                 invoice.memo, invoice.status.value, invoice.created_at,
-                invoice.ai_cost_cents,
+                invoice.ai_cost_cents, invoice.address, invoice.expires_at,
+                invoice.kind, int(invoice.ai_used), invoice.pack_invoices,
             ),
         )
         await db.commit()
@@ -72,12 +132,13 @@ async def get_invoice(invoice_id: str) -> InvoiceData | None:
         return _row_to_invoice(row)
 
 
-async def list_invoices(limit: int = 50) -> list[InvoiceListItem]:
+async def list_invoices(kind: str = "sale", limit: int = 50) -> list[InvoiceListItem]:
     async with aiosqlite.connect(DATABASE_PATH) as db:
         db.row_factory = aiosqlite.Row
         cursor = await db.execute(
-            "SELECT id, merchant_name, total_kzt, payment_zec, status, created_at FROM invoices ORDER BY created_at DESC LIMIT ?",
-            (limit,),
+            "SELECT id, merchant_name, total_kzt, payment_zec, status, created_at, late_zec FROM invoices "
+            "WHERE kind = ? ORDER BY created_at DESC LIMIT ?",
+            (kind, limit),
         )
         rows = await cursor.fetchall()
         return [
@@ -88,19 +149,99 @@ async def list_invoices(limit: int = 50) -> list[InvoiceListItem]:
                 payment_zec=Decimal(row["payment_zec"]),
                 status=InvoiceStatus(row["status"]),
                 created_at=row["created_at"],
+                late_zec=Decimal(row["late_zec"]),
             )
             for row in rows
         ]
 
 
-async def update_invoice_status(invoice_id: str, status: InvoiceStatus) -> None:
+async def list_unpaid() -> list[InvoiceData]:
+    """Pending invoices, and expired ones, which can still receive a late payment."""
     async with aiosqlite.connect(DATABASE_PATH) as db:
-        paid_at = datetime.now(timezone.utc).isoformat() if status == InvoiceStatus.PAID else None
+        db.row_factory = aiosqlite.Row
+        rows = await db.execute_fetchall(
+            "SELECT * FROM invoices WHERE status IN (?, ?)",
+            (InvoiceStatus.PENDING.value, InvoiceStatus.EXPIRED.value),
+        )
+        return [_row_to_invoice(row) for row in rows]
+
+
+async def mark_paid(invoice_id: str, txid: str | None) -> None:
+    """Record the payment once. Later calls keep the original time and txid."""
+    async with aiosqlite.connect(DATABASE_PATH) as db:
         await db.execute(
-            "UPDATE invoices SET status = ?, paid_at = ? WHERE id = ?",
-            (status.value, paid_at, invoice_id),
+            "UPDATE invoices SET status = ?, paid_at = ?, txid = ?, late_zec = '0' "
+            "WHERE id = ? AND status IN (?, ?)",
+            (InvoiceStatus.PAID.value, datetime.now(timezone.utc).isoformat(), txid,
+             invoice_id, InvoiceStatus.PENDING.value, InvoiceStatus.EXPIRED.value),
         )
         await db.commit()
+
+
+async def set_unpaid_status(invoice_id: str, status: InvoiceStatus, late_zec: Decimal) -> None:
+    """Move an unpaid invoice between pending and expired. A paid invoice never changes."""
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        await db.execute(
+            "UPDATE invoices SET status = ?, late_zec = ? WHERE id = ? AND status IN (?, ?)",
+            (status.value, str(late_zec), invoice_id,
+             InvoiceStatus.PENDING.value, InvoiceStatus.EXPIRED.value),
+        )
+        await db.commit()
+
+
+async def record_sightings(address: str, seen: dict[str, datetime]) -> dict[str, datetime]:
+    """Store when each payment to this address was first seen; return the earliest times."""
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        for txid, seen_at in seen.items():
+            await db.execute(
+                """INSERT INTO sightings (address, txid, seen_at) VALUES (?, ?, ?)
+                   ON CONFLICT (address, txid) DO UPDATE SET seen_at = MIN(seen_at, excluded.seen_at)""",
+                (address, txid, seen_at.isoformat()),
+            )
+        await db.commit()
+        rows = await db.execute_fetchall(
+            "SELECT txid, seen_at FROM sightings WHERE address = ?", (address,)
+        )
+    return {txid: datetime.fromisoformat(seen_at) for txid, seen_at in rows}
+
+
+async def save_receipt_text(invoice_id: str, text: str) -> None:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        await db.execute("UPDATE invoices SET receipt_text = ? WHERE id = ?", (text, invoice_id))
+        await db.commit()
+
+
+async def record_ai_spend(cents: float) -> None:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        await db.execute(
+            "INSERT INTO ai_spend (at, cents) VALUES (?, ?)",
+            (datetime.now(timezone.utc).isoformat(), float(cents or 0)),
+        )
+        await db.commit()
+
+
+async def ai_account(trial: int) -> AiAccount:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        packs = await db.execute_fetchall(
+            "SELECT pack_invoices, payment_zec FROM invoices WHERE kind = 'ai_pack' AND status = ?",
+            (InvoiceStatus.PAID.value,),
+        )
+        [(used,)] = await db.execute_fetchall("SELECT COUNT(*) FROM invoices WHERE ai_used = 1")
+        [(spent, orders)] = await db.execute_fetchall(
+            "SELECT COALESCE(SUM(cents), 0), COUNT(*) FROM ai_spend"
+        )
+    return AiAccount(
+        trial=trial,
+        bought=sum(count for count, _ in packs),
+        used=used,
+        earned_zec=sum((Decimal(zec) for _, zec in packs), Decimal("0")),
+        spent_cents=spent,
+        ai_orders=orders,
+    )
+
+
+def default_expiry(created_at: str) -> str:
+    return (datetime.fromisoformat(created_at) + timedelta(minutes=INVOICE_TTL_MINUTES)).isoformat()
 
 
 def _row_to_invoice(row) -> InvoiceData:
@@ -121,13 +262,21 @@ def _row_to_invoice(row) -> InvoiceData:
         total_kzt=Decimal(row["total_kzt"]),
         total_zec=Decimal(row["total_zec"]),
         zec_kzt_rate=Decimal(row["zec_kzt_rate"]),
-        service_fee_zec=Decimal(row["service_fee_zec"]),
         payment_zec=Decimal(row["payment_zec"]),
         payment_uri=row["payment_uri"],
         qr_code=row["qr_code"],
         memo=row["memo"],
+        address=row["address"],
+        txid=row["txid"],
         status=InvoiceStatus(row["status"]),
         created_at=row["created_at"],
+        # Invoices made before expiry existed get the usual time from their creation.
+        expires_at=row["expires_at"] or default_expiry(row["created_at"]),
         paid_at=row["paid_at"],
+        late_zec=Decimal(row["late_zec"]),
         ai_cost_cents=row["ai_cost_cents"] or 0,
+        kind=row["kind"],
+        ai_used=bool(row["ai_used"]),
+        pack_invoices=row["pack_invoices"],
+        receipt_text=row["receipt_text"],
     )

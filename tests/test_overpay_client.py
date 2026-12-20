@@ -1,47 +1,66 @@
+"""The Overpay response format, as returned by the live API on 19 December 2026."""
+
 import asyncio
 import json
 
 import httpx
 import pytest
 
-from app import overpay_client as oc
+from app import overpay_client
 
 
-def serve(monkeypatch, outcome):
-    """`outcome` maps a model to the order fields returned when it is polled."""
-    orders, asked = {}, []
+def test_order_wrapped_in_data_is_read(monkeypatch):
+    delivered = json.dumps({"description": "hello", "charged_cents": 1})
 
     def handler(request):
         if request.method == "POST":
-            model = json.loads(json.loads(request.content)["buyer_note"])["model"]
-            asked.append(model)
-            orders[str(len(asked))] = outcome[model]
-            return httpx.Response(201, json={"data": {"id": str(len(asked))}})
-        return httpx.Response(200, json={"data": orders[request.url.path.rsplit("/", 1)[1]]})
+            return httpx.Response(201, json={"data": {"id": "order1", "delivered_content": None}})
+        assert request.url.path.endswith("/orders/order1")
+        return httpx.Response(200, json={"data": {"id": "order1", "delivered_content": delivered}})
 
-    real = httpx.AsyncClient
-    monkeypatch.setattr(oc.httpx, "AsyncClient",
-                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(overpay_client.httpx, "AsyncClient",
+                        lambda **_: real_client(transport=httpx.MockTransport(handler)))
 
-    async def no_wait(_):
+    async def no_wait(_seconds):
         pass
-    monkeypatch.setattr(oc.asyncio, "sleep", no_wait)
-    real_infer = oc.infer
-    monkeypatch.setattr(oc, "infer", lambda prompt, model: real_infer(prompt, model=model, token="t"))
-    return asked
+
+    monkeypatch.setattr(overpay_client.asyncio, "sleep", no_wait)
+    charges = []
+
+    async def listener(cents):
+        charges.append(cents)
+
+    monkeypatch.setattr(overpay_client, "charge_listeners", [listener])
+    result = asyncio.run(overpay_client.infer("hi", token="test"))
+    assert (result["description"], result["cost"]) == ("hello", 1)
+    assert charges == [1]  # every finished order is reported, so AI spending can be shown
 
 
-REJECTED = {"fulfillment_status": "rejected", "rejection": {"reason_code": "upstream_unavailable"}}
-OK = {"fulfillment_status": "delivered", "delivered_content": {"description": "hi", "model": "b"}}
+@pytest.mark.parametrize("poll", [
+    httpx.Response(200, json={"data": {"id": "order1", "fulfillment_status": "rejected",
+                                       "rejection": {"reason_code": "upstream_unavailable", "message": "Try later"}}}),
+    httpx.ConnectError("offline"),
+])
+def test_rejected_order_or_lost_connection_is_an_error_at_once(monkeypatch, poll):
+    polls = []
 
+    def handler(request):
+        if request.method == "POST":
+            return httpx.Response(201, json={"data": {"id": "order1"}})
+        polls.append(1)
+        if isinstance(poll, Exception):
+            raise poll
+        return poll
 
-def test_rejected_model_falls_back(monkeypatch):
-    asked = serve(monkeypatch, {"a": REJECTED, "b": OK})
-    result = asyncio.run(oc.infer_with_backup("x", models=("a", "b")))
-    assert result["description"] == "hi" and asked == ["a", "b"]
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(overpay_client.httpx, "AsyncClient",
+                        lambda **_: real_client(transport=httpx.MockTransport(handler)))
 
+    async def no_wait(_seconds):
+        pass
 
-def test_all_rejected_is_an_error(monkeypatch):
-    serve(monkeypatch, {"a": REJECTED, "b": REJECTED})
-    with pytest.raises(oc.OverpayError, match="upstream_unavailable"):
-        asyncio.run(oc.infer_with_backup("x", models=("a", "b")))
+    monkeypatch.setattr(overpay_client.asyncio, "sleep", no_wait)
+    with pytest.raises(overpay_client.OverpayError):
+        asyncio.run(overpay_client.infer("hi", token="test"))
+    assert len(polls) == 1

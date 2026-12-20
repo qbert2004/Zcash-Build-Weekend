@@ -132,8 +132,9 @@ rules only. The panel then says so, and so does every decision.
 A company pays a monthly fee in ZEC for a hosted third key (0.05 ZEC for 30 days in the demo, both are
 settings). The running cost is mostly the AI review. It runs only on payments that already passed every rule,
 so blocked attempts cost nothing, and the number of payments per day is capped. Overpay reports the charge for
-each answer and ThirdKey stores it with the decision. We have no real cost figures yet, for the reason given
-under Limitations, so the fee is an example and not a calculated price.
+each answer and ThirdKey stores it with the decision. On 19 December ZecPay, with the same client
+and default model, paid about $0.0001 per AI call ([details](docs/ZECPAY.md)). ThirdKey's prompt is longer and
+its cost is not measured yet, so the fee is an example and not a calculated price.
 
 ## Existing work and AI assistance
 
@@ -143,8 +144,8 @@ under Limitations, so the fee is an example and not a calculated price.
   (its license: `scripts/live/ZAFE-LICENSE-MIT`).
 - The local chain is [ths](https://github.com/zcashlabs/thus-spoke-zakura) (MIT).
 - Ours: `thirdkey/` (rules, ledger, AI review, signer link, panel), the live tests and the Overpay client.
-- `app/` is our earlier prototype, ZecPay AI. ThirdKey uses its Overpay client. Payments in that prototype
-  are simulated.
+- `app/` is ZecPay AI, the team's merchant checkout with real testnet payments. It has its own
+  documentation in [docs/ZECPAY.md](docs/ZECPAY.md). ThirdKey shares its Overpay client.
 - A significant part of the code and this text was generated with Claude (Anthropic) under the team's
   direction.
 

@@ -5,23 +5,33 @@
     <h2>Create Invoice with AI</h2>
     <p>Describe the sale in natural language. Our AI will parse it into a structured invoice.</p>
 
+    {% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
+
     <form method="POST" action="/create" id="invoice-form">
         <div class="form-group">
             <label for="merchant_name">Merchant Name</label>
-            <input type="text" id="merchant_name" name="merchant_name" value="Campus Cafe" placeholder="Your business name">
+            <input type="text" id="merchant_name" name="merchant_name" maxlength="{{ max_name }}" value="{{ form.merchant_name }}" placeholder="Your business name">
         </div>
 
         <div class="form-group">
             <label for="customer_name">Customer Name (optional)</label>
-            <input type="text" id="customer_name" name="customer_name" placeholder="Customer name">
+            <input type="text" id="customer_name" name="customer_name" maxlength="{{ max_name }}" value="{{ form.customer_name }}" placeholder="Customer name">
         </div>
 
         <div class="form-group">
             <label for="description">Sale Description</label>
-            <textarea id="description" name="description" rows="4" required
-                placeholder="Example: 2 cappuccinos at 1200 KZT each and 1 croissant at 800 KZT"></textarea>
+            <textarea id="description" name="description" rows="4" required minlength="3" maxlength="{{ max_description }}"
+                placeholder="Example: 2 cappuccinos at 1200 KZT each and 1 croissant at 800 KZT">{{ form.description }}</textarea>
             <small class="hint">Describe what was sold, quantities, and prices in KZT. AI will parse it automatically.</small>
         </div>
+
+        {% if ask_total %}
+        <div class="form-group">
+            <label for="total_kzt">Total in KZT</label>
+            <input type="text" inputmode="decimal" id="total_kzt" name="total_kzt" maxlength="20" value="{{ form.total_kzt }}" placeholder="1500">
+            <small class="hint">With a total entered, the invoice is created without AI. Leave it empty to try the AI again.</small>
+        </div>
+        {% endif %}
 
         <div class="examples">
             <strong>Try these:</strong>
@@ -32,7 +42,7 @@
         </div>
 
         <button type="submit" class="btn btn-primary btn-large" id="submit-btn">
-            Generate Invoice with AI
+            {{ "Create Invoice" if ask_total else "Generate Invoice with AI" }}
         </button>
     </form>
 </div>
@@ -47,7 +57,7 @@ document.querySelectorAll('.example-btn').forEach(btn => {
 
 document.getElementById('invoice-form').addEventListener('submit', () => {
     const btn = document.getElementById('submit-btn');
-    btn.textContent = 'Generating with AI...';
+    btn.textContent = 'Creating invoice...';
     btn.disabled = true;
 });
 </script>

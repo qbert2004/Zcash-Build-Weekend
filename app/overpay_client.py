@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import asyncio
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import httpx
 
@@ -19,8 +19,19 @@ class OverpayError(Exception):
     pass
 
 
+# Called with what each finished order cost (US cents), so the app can show what it spent on AI.
+charge_listeners: list[Callable[[float], Awaitable[None]]] = []
+
+
 async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKEN) -> dict[str, Any]:
-    """Send a prompt to Overpay inference and return the parsed result."""
+    """Send a prompt to Overpay inference and return the parsed result. Raises OverpayError."""
+    try:
+        return await _infer(prompt, model, token)
+    except (httpx.HTTPError, json.JSONDecodeError) as error:
+        raise OverpayError(f"Overpay is not reachable: {error!r}") from error
+
+
+async def _infer(prompt: str, model: str, token: str) -> dict[str, Any]:
     if not token:
         raise OverpayError("OVERPAY_TOKEN is not configured")
 
@@ -42,17 +53,16 @@ async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKE
         if resp.status_code not in (200, 201):
             raise OverpayError(f"Order placement failed: {resp.status_code} {resp.text}")
 
-        order = resp.json()
-        data = order.get("data", order)
-        order_id = data.get("id") or order.get("id")
+        order = _order(resp.json())
+        order_id = order.get("id")
         if not order_id:
             raise OverpayError(f"No order id in response: {order}")
 
-        delivered = data.get("delivered_content") or order.get("delivered_content")
+        delivered = order.get("delivered_content")
         if delivered:
-            return _parse_delivery(delivered)
+            return await _delivered(delivered)
 
-        _raise_if_rejected(data)
+        _raise_if_rejected(order)
         for _ in range(60):
             await asyncio.sleep(1)
             poll = await client.get(
@@ -61,18 +71,17 @@ async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKE
             )
             if poll.status_code != 200:
                 continue
-            poll_body = poll.json()
-            poll_data = poll_body.get("data", poll_body)
-            delivered = poll_data.get("delivered_content")
+            data = _order(poll.json())
+            _raise_if_rejected(data)
+            delivered = data.get("delivered_content")
             if delivered:
-                return _parse_delivery(delivered)
-            _raise_if_rejected(poll_data)
+                return await _delivered(delivered)
 
         raise OverpayError("Inference timed out after 60 seconds")
 
 
 async def infer_with_backup(prompt: str, *, models: tuple[str, ...] = AI_MODELS) -> dict[str, Any]:
-    """Try each model in turn. A rejected order is refunded by Overpay."""
+    """Try each model in turn. Overpay does not charge for a rejected order."""
     failure = OverpayError("No AI model is configured")
     for model in models:
         try:
@@ -80,15 +89,28 @@ async def infer_with_backup(prompt: str, *, models: tuple[str, ...] = AI_MODELS)
             if not result.get("error"):
                 return result
             failure = OverpayError(f"{model} returned an error")
-        except (OverpayError, httpx.HTTPError) as e:
-            failure = OverpayError(f"{model}: {e or type(e).__name__}")
+        except OverpayError as e:
+            failure = OverpayError(f"{model}: {e}")
     raise failure
 
 
 def _raise_if_rejected(order: dict[str, Any]) -> None:
     if order.get("fulfillment_status") == "rejected":
-        reason = (order.get("rejection") or {}).get("reason_code", "rejected")
-        raise OverpayError(f"Order rejected: {reason}")
+        rejection = order.get("rejection") or {}
+        reason = ": ".join(filter(None, (rejection.get("reason_code"), rejection.get("message"))))
+        raise OverpayError(f"Overpay rejected the order: {reason or 'no reason given'}")
+
+
+async def _delivered(delivered: Any) -> dict[str, Any]:
+    result = _parse_delivery(delivered)
+    for listener in charge_listeners:
+        await listener(result["cost"] or 0)
+    return result
+
+
+def _order(body: dict[str, Any]) -> dict[str, Any]:
+    """The API wraps the order in "data"."""
+    return body.get("data", body)
 
 
 def _parse_delivery(delivered: Any) -> dict[str, Any]:

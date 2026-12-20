@@ -16,6 +16,24 @@
         </div>
     </div>
 
+    {% if expired %}
+    <div class="alert alert-warning">
+        <strong>Expired.</strong> The exchange rate was held until {{ invoice.expires_at[11:16] }} UTC and the customer can no longer pay this invoice.
+        <form method="POST" action="/invoice/{{ invoice.id }}/renew" style="display:inline">
+            <button type="submit" class="btn btn-sm btn-primary">Create a new invoice at today's rate</button>
+        </form>
+    </div>
+    {% elif invoice.status.value == "pending" %}
+    <p class="small">The exchange rate is held until {{ invoice.expires_at[11:16] }} UTC.</p>
+    {% endif %}
+
+    {% if invoice.late_zec > 0 %}
+    <div class="alert alert-warning">
+        <strong>Late payment:</strong> {{ "%.8f" | format(invoice.late_zec|float) }} ZEC arrived for this invoice,
+        but not in full before it expired. It was not counted as paid. Check it in your wallet and settle it with the customer.
+    </div>
+    {% endif %}
+
     <h3>Line Items</h3>
     <table>
         <thead>
@@ -51,14 +69,6 @@
                 <span>Exchange Rate:</span>
                 <span>1 ZEC = {{ "%.2f" | format(invoice.zec_kzt_rate|float) }} KZT</span>
             </div>
-            <div class="detail-row">
-                <span>Subtotal (ZEC):</span>
-                <span>{{ "%.8f" | format(invoice.total_zec|float) }} ZEC</span>
-            </div>
-            <div class="detail-row">
-                <span>Service Fee ({{ "0.5" }}%):</span>
-                <span>{{ "%.8f" | format(invoice.service_fee_zec|float) }} ZEC</span>
-            </div>
             <div class="detail-row total">
                 <span>Total Payment:</span>
                 <span>{{ "%.8f" | format(invoice.payment_zec|float) }} ZEC</span>
@@ -71,6 +81,9 @@
         <a href="/" class="btn btn-outline">Back to Dashboard</a>
     </div>
 
+    {% if invoice.kind == "sale" and not invoice.ai_cost_cents %}
+    <p class="small">Created without AI: the merchant entered the total, or an earlier invoice was issued again.</p>
+    {% endif %}
     {% if invoice.ai_cost_cents > 0 %}
     <p class="small ai-cost">AI inference cost: ${{ "%.4f" | format(invoice.ai_cost_cents / 100) }}</p>
     {% endif %}
