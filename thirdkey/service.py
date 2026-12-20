@@ -1,4 +1,4 @@
-"""One pass over open proposals: rules, then AI, then reserve, then sign. Beside it, AI reports on the history."""
+"""One pass over open proposals: rules, then AI, then reserve, then sign. Beside it, AI reads letters and the history."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import logging
 from typing import Any, Awaitable, Callable, Protocol
 
 from thirdkey.analyst import REPORTS_PER_DAY, count, report
+from thirdkey.letters import inspect, judge, read
+from thirdkey.masking import aliases, mask
 from thirdkey.policy import Proposal
 from thirdkey.reviewer import review
 from thirdkey.signer import SignerError
@@ -23,11 +25,14 @@ class Signer(Protocol):
 
 class Service:
     def __init__(self, store: Store, signer: Signer, infer: Callable[[str], Awaitable[dict[str, Any]]] | None,
-                 analyst: Callable[[str], Awaitable[dict[str, Any]]] | None = None):
+                 analyst: Callable[[str], Awaitable[dict[str, Any]]] | None = None, private: tuple[str, ...] = ()):
         """Without `infer` the key works by rules only, and every decision records that.
 
-        `analyst` is the same kind of AI call, used for reports on the history. It never touches a signature.
+        `analyst` is the same kind of AI call, used for letters and for reports on the history. It never touches
+        a signature. `private` are words that no AI may get, such as the name of the company.
         """
+        self.private = private
+        self.letters: dict[str, dict] = {}  # the last letter of each person, in memory only
         self.store = store
         self.signer = signer
         self.infer = infer
@@ -65,9 +70,41 @@ class Service:
         self.analysing = True
         try:
             snapshot, now = self.store.snapshot(), self.store.now()
-            self.store.save_report(asked_by, await report(snapshot, now, self.facts(), self.analyst))
+            self.store.save_report(asked_by, await report(
+                snapshot, now, self.facts(), self.analyst, self.store.limits.daily_zat, self.private))
         finally:
             self.analysing = False
+
+    def check_letter(self, who: str, text: str) -> None:
+        """The part that needs no AI and sends nothing anywhere."""
+        facts = inspect(text, self.store.snapshot(), self.store.now(), self.store.limits)
+        level = judge(facts, [])
+        self.letters[who] = {
+            "id": self.store.save_letter(who, level, facts["strangers"]), "text": text, "hide": (), "facts": facts,
+            "level": level, "signs": [], "ai": "", "masked": self._masked(text, ())}
+
+    def hide_words(self, who: str, words: tuple[str, ...]) -> None:
+        letter = self.letters[who]
+        letter["hide"] += words
+        letter["masked"] = self._masked(letter["text"], letter["hide"])
+
+    def _masked(self, text: str, hide: tuple[str, ...]) -> str:
+        return mask(text, aliases(self.store.snapshot()["recipients"], (*self.private, *hide)))
+
+    async def read_letter(self, who: str) -> None:
+        """Send the masked text that the person has just seen, and nothing else."""
+        letter = self.letters.get(who)
+        if not self.analyst or not letter or letter["ai"] in ("reading", "done"):
+            return
+        letter["ai"] = "reading"
+        self.store.letter_sent_to_ai(letter["id"])
+        answer = await read(letter["masked"], self.analyst)
+        if "error" in answer:
+            letter["ai"] = "error"
+            return
+        letter.update(signs=answer["signs"], level=judge(letter["facts"], answer["signs"]), ai="done",
+                      model=answer["model"], cost_cents=answer["cost_cents"])
+        self.store.letter_read(letter["id"], letter["level"], [s["sign"] for s in letter["signs"]])
 
     async def _handle(self, proposal: Proposal) -> None:
         verdict = self.store.verdict(proposal.id)
@@ -79,7 +116,8 @@ class Service:
                     concerns = ["Too many AI reviews in 24 hours, two people must decide"]
                 else:
                     concerns, ai = await review(
-                        proposal, self.store.snapshot(), self.store.now(), self.infer)
+                        proposal, self.store.snapshot(), self.store.now(), self.infer,
+                        self.store.limits.daily_zat, self.private)
             verdict = self.store.decide(proposal, concerns, ai)
             if verdict == "refused":
                 await asyncio.to_thread(self.signer.refuse, proposal.id)

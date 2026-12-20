@@ -21,6 +21,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from thirdkey.analyst import REPORTS_PER_DAY
 from thirdkey.demo import SCENARIOS, Demo
+from thirdkey.letters import LETTERS_PER_DAY, LEVELS, SIGNS, advice, samples
+from thirdkey.masking import MAX_TEXT
 from thirdkey.policy import zec
 from thirdkey.service import Service
 from thirdkey.signer import SignerError
@@ -29,7 +31,7 @@ from thirdkey.store import PEOPLE, NotAllowed, Store
 log = logging.getLogger(__name__)
 HERE = Path(__file__).resolve().parent
 COOKIE = "thirdkey_session"
-PAGES = {"overview": "Overview", "pay": "New payment", "payments": "Payments", "recipients": "Recipients",
+PAGES = {"overview": "Overview", "letters": "Check a letter", "pay": "New payment", "payments": "Payments", "recipients": "Recipients",
          "analysis": "AI analysis", "rules": "Rules and fee", "log": "Activity log", "demo": "Attack lab"}
 HOSTS = ["127.0.0.1", "localhost", "testserver"]
 SESSION_SECONDS = 8 * 3600
@@ -60,6 +62,8 @@ def sentence(event: str, data: dict) -> str:
         "fee_paid": f"Fee of {zec(data.get('zat', 0))} seen on the chain",
         "analysed": f"AI read the payments and found {data.get('findings', 0)} strange "
                     f"{'thing' if data.get('findings') == 1 else 'things'}",
+        "letter_checked": f"{by} checked a letter: {LEVELS.get(data.get('level'), '')}",
+        "letter_read": f"AI read the letter: {LEVELS.get(data.get('level'), '')}",
         "clock_moved": f"Demo clock moved by {data.get('hours', 0)} hours",
     }.get(event, event)
 
@@ -177,6 +181,7 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.filters["zec"] = zec
+    templates.env.globals.update(signs=SIGNS, levels=LEVELS, advice=advice)
     # A new version of the styles must not be hidden by the browser's cache.
     templates.env.globals["version"] = max(int(f.stat().st_mtime) for f in (HERE / "static").iterdir())
     templates.env.filters["when"] = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%d %b, %H:%M UTC")
@@ -210,6 +215,12 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
         waiting = still_open(data["decisions"], network, demo) if demo else []
         for d in waiting:
             d["hints"] = [f for f in findings if d["proposal_id"] in f["ids"]]
+        warnings = store.letter_warnings()
+        for r in data["requests"]:
+            r["letter"] = warnings.get(r["address"])
+        for d in waiting:
+            d["letter"] = next((warnings[p["address"]] for p in d["payments"] if p["address"] in warnings), None)
+        ready = samples(demo.shop, demo.stranger) if demo and demo.shop and demo.stranger else {}
         facts = [{**f, "payments": [by_id[i] for i in f["ids"] if i in by_id]}
                  for f in service.facts()] if page == "analysis" else []
         return templates.TemplateResponse(request, "live.html" if part else "app.html", {
@@ -223,10 +234,11 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
             "asked": {r["address"] for r in data["requests"]}, "filter": request.query_params.get("show", ""),
             "log": [{**e, "text": sentence(e["event"], e["data"])} for e in store.audit()] if page == "log" else [],
             "demo": demo, "scenarios": SCENARIOS, "run": replay(demo, data["decisions"]) if demo else None,
-            "open": waiting,
+            "open": waiting, "letter": service.letters.get(who(request)), "samples": ready,
+            "draft": ready.get(request.query_params.get("example", ""), ("", ""))[1],
         }, status_code=status)
 
-    def act(request: Request, change) -> HTMLResponse | RedirectResponse:
+    def act(request: Request, change, to: str = "") -> HTMLResponse | RedirectResponse:
         me = who(request)
         if not me:
             return RedirectResponse("/login", 303)
@@ -234,7 +246,7 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
             change(me)
         except NotAllowed as e:
             return show(request, current(request), str(e), 400)
-        return back(request)
+        return RedirectResponse(f"/app/{to}", 303) if to else back(request)
 
     def sign_in(role: str, response: RedirectResponse) -> RedirectResponse:
         now = time.monotonic()
@@ -310,6 +322,47 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
     def confirm(request: Request, request_id: int):
         return act(request, lambda me: store.confirm(request_id, me))
 
+    def letter_of(me: str) -> dict:
+        if me not in service.letters:
+            raise NotAllowed("Paste a letter first")
+        return service.letters[me]
+
+    @app.post("/letters")
+    def check_letter(request: Request, text: str = Form("")):
+        def change(me: str) -> None:
+            if not text.strip():
+                raise NotAllowed("Paste a letter first")
+            if len(text) > MAX_TEXT:
+                raise NotAllowed(f"The letter is too long, the limit is {MAX_TEXT} characters")
+            service.check_letter(me, text)
+        return act(request, change, to="letters")
+
+    @app.post("/letters/hide")
+    def hide_words(request: Request, words: str = Form("")):
+        def change(me: str) -> None:
+            if letter_of(me)["ai"] in ("reading", "done"):
+                raise NotAllowed("AI has already got this letter. Check it again to hide more")
+            service.hide_words(me, tuple(w.strip() for w in words[:500].split(",") if w.strip()))
+        return act(request, change, to="letters")
+
+    @app.post("/letters/read")
+    async def read_letter(request: Request):
+        def change(me: str) -> None:
+            if not service.analyst:
+                raise NotAllowed("AI is switched off in the settings")
+            letter_of(me)
+            if store.letters_today() >= LETTERS_PER_DAY:
+                raise NotAllowed(f"AI has already read {LETTERS_PER_DAY} letters in 24 hours")
+            jobs.add(job := asyncio.create_task(service.read_letter(me)))
+            job.add_done_callback(jobs.discard)
+        response = act(request, change, to="letters")
+        await asyncio.sleep(0)  # let the job start, so the page already shows that AI is reading
+        return response
+
+    @app.post("/letters/forget")
+    def forget_letter(request: Request):
+        return act(request, lambda me: service.letters.pop(me, None), to="letters")
+
     @app.post("/analysis")
     async def analyse(request: Request):
         def change(me: str) -> None:
@@ -356,7 +409,7 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
                 if problem := demo.wrong_network(address.strip()):
                     raise NotAllowed(problem)
                 started(demo.create(me, address.strip(), zat, memo))
-            return act(request, change)
+            return act(request, change, to="pay")
 
         @app.post("/demo/payments/{proposal_id}/{word}")
         def answer(request: Request, proposal_id: str, word: str):

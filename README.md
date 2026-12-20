@@ -23,12 +23,30 @@ ThirdKey is the third member of a 2-of-3 vault:
 1. Someone proposes a payment in the vault.
 2. **Coded rules** run first: approved recipients only, plus limits per payment, per day, per week,
    per recipient and on the number of payments.
-3. **AI** then looks for what rules miss: pressure, a purpose that does not fit the recipient, one payment
-   split into parts. It can only turn a yes into a no.
+3. **AI** then looks for what rules miss: pressure, a purpose unlike earlier payments to the same recipient, one
+   payment split into parts. It can only turn a yes into a no.
 4. ThirdKey reserves the amount in its ledger and then signs its FROST share, or refuses with a reason.
 5. After a refusal, or when someone presses **Analyse payments**, AI reads the whole history and writes a short
    report for the two people: what looks strange, why, and what to ask before they approve. Code counts the facts
    for it (splitting, smaller tries after a refusal, unusual amounts), and those are shown even without AI.
+
+### Code stops a thief, AI warns about a lie
+
+A stolen key breaks the rules, so code can stop it. A fake letter does not: "we changed our wallet, pay today"
+can talk **both** people into approving the wrong address, and then every rule is met. The lie is only in the
+words. On the page **Check a letter** a person pastes the letter before anyone pays:
+
+1. Code compares the address with the approved ones, looks for look-alike addresses, and compares the amount with
+   the history. This happens on this computer.
+2. Code hides everything private and shows the person exactly the text that AI would get:
+   `This is [recipient 1]. We have moved to a new wallet. Please send [number] ZEC to [address]`.
+   The person can hide more words. Nothing is sent before they press **Let AI read it**.
+3. AI answers one narrow question: does the text say that payment details changed, ask to skip a call or an approval,
+   put pressure on the reader, or give orders to an AI? Each sign needs a quote that is really in the text.
+4. Code puts both together. One sign alone is not an alarm: a supplier in a hurry with the **approved** address is fine,
+   because the money cannot go to a stranger. AI can add a warning but never remove one.
+5. If someone later asks to approve an address from such a letter, the other person sees the warning next to
+   **Confirm**.
 
 Adding a recipient takes two people and starts a 24-hour wait. Either person alone can freeze the key, decline
 a request or remove a recipient. Turning the key back on takes both.
@@ -57,6 +75,7 @@ ThirdKey signs only if **every** line is true. The numbers are defaults and can 
 |---|---|
 | Public page | What the key does, what a thief gets, the price |
 | Overview | Shielded balance read by the key itself, how much of the limits is used, latest payments |
+| Check a letter | Paste a letter or an invoice before paying it: what code sees, what AI may see, what is wrong with it |
 | New payment | Demo vault only: create a payment as one person, then approve or decline it as the other, as in the Zafe app |
 | Payments | Every decision with its reason, what became of the payment, the transaction id |
 | Recipients | Approved addresses. One person asks, the other confirms |
@@ -104,7 +123,7 @@ working. With the key frozen, director and accountant still paid 2 ZEC themselve
 |---|---|
 | Zcash and FROST | Privacy, and that no single share can spend |
 | ThirdKey's code | Recipients, limits, waiting period, freeze |
-| AI | Nothing is enforced. It can only add a refusal or warn the two people |
+| AI | Nothing is enforced. It can only add a refusal or a warning for the two people |
 
 ## Run it
 
@@ -147,12 +166,14 @@ In a demo vault you choose a person without a code, so one viewer can play both.
 sign-in codes are required and the new payment page, the attack lab, the clock and the one-click sign-in do not
 exist.
 
-`DEMO_AI` chooses what AI does in the demo: `on` (default) checks every payment and writes reports, `reports`
-only writes reports while payments go by the coded rules, `off` sends nothing to Overpay. The panel says when
+`DEMO_AI` chooses what AI does in the demo: `on` (default) checks every payment, reads letters and writes reports,
+`reports` only reads letters and writes reports while payments go by the coded rules, `off` sends nothing to Overpay. The panel says when
 AI does not check payments, and so does every decision.
 
-`scripts/eval_ai.py` measures the AI reviewer on 12 labelled payments and the reports on 4 labelled histories,
-with real Overpay credits.
+`scripts/eval_ai.py` measures AI on 16 labelled letters, 12 payments and 4 histories, with real Overpay credits.
+`scripts/eval_ai.py code` runs the letters without AI. Code alone stopped 3 of the 8 fraud letters and raised no
+alarm on the 8 honest ones. We wrote these letters ourselves, so this shows the idea and is not a benchmark. The other
+5 frauds are only in the words, which is the job of the AI.
 
 ## Overpay
 
@@ -161,6 +182,7 @@ through one client, `app/overpay_client.py`. ThirdKey tries two backup models if
 
 | Where | What the AI does | If Overpay does not answer |
 |---|---|---|
+| ThirdKey, `thirdkey/letters.py` | Finds signs of fraud in the words of a letter. It can only add a warning | Address and amount are still checked by code. The page says that nobody checked the words |
 | ThirdKey, `thirdkey/reviewer.py` | Second look at a payment that passed every rule. It can only refuse | No signature, the two people decide |
 | ThirdKey, `thirdkey/analyst.py` | Reads the payment history and reports what looks strange. It cannot pay or change rules | The page shows the facts counted by code and says that the AI did not answer |
 | ZecPay AI, `app/ai_service.py` | Turns a typed sale into an invoice, writes the receipt text | The merchant enters the total. No price is guessed |
@@ -170,8 +192,15 @@ Overpay accepted our token but rejected every order, see [Limitations](#limitati
 
 ## Privacy and security
 
-- The AI never receives addresses. Emails, phone numbers and long keys are cut from memos. Recipient names,
-  amounts and the rest of the memo **are** sent to Overpay, so do not put personal names there.
+- **Overpay and the model behind it are third parties, so they do not get the company's secrets.**
+  `thirdkey/masking.py` works before every ThirdKey request. Addresses, emails, links and all numbers are cut.
+  Approved recipients become `recipient 1`, amounts become shares of the daily limit, and the limit is not told.
+  A capitalised word is hidden unless it is on a list of ordinary words, so an unknown name is hidden too. Add your
+  own words in `THIRDKEY_PRIVATE_WORDS`. The real names are put back into the answer on this computer.
+- What AI still learns: the ordinary words of a letter or a memo, and when payments happened, how often, and how big
+  they are compared to each other. A name written in small letters is not recognised. For letters the person sees the
+  text first and can hide more.
+- A pasted letter is kept in memory only. The database gets the result and the unknown addresses, not the text.
 - No AI answer means no signature. The two people decide. `THIRDKEY_AI=reports` and `THIRDKEY_AI=off` are
   separate, visible choices: payments then go by coded rules only, and with `off` nothing is sent to Overpay.
 - An AI report cannot sign, approve or change a limit. A finding that does not point to a real payment is
@@ -183,13 +212,14 @@ Overpay accepted our token but rejected every order, see [Limitations](#limitati
   guess a sign-in code once per second in total.
 - Names with hidden characters and names already used for another address are rejected, so the second person
   sees what they approve.
-- AI checks are capped at 30 per 24 hours by default, and reports at 20, so a thief cannot run up the bill.
+- AI checks are capped at 30 per 24 hours by default, and reports at 20 and letters at 30, so a thief cannot run up the bill.
 - Memos are untrusted text. A memo that fools the AI still meets the same limits.
 - The audit log is hash-chained, so a later edit shows up in the panel.
 
 ## Limitations
 
-- **The AI's accuracy is not measured yet, for payment checks or for reports.** On 20 December 2026 Overpay
+- **The AI's accuracy is not measured yet, for letters, payment checks or reports.** Hiding names and amounts also
+  makes its work harder, and we do not know yet by how much. On 20 December 2026 Overpay
   rejected every inference order we placed with `upstream_unavailable`, on models from eight vendors, and charged
   nothing. The code around the AI is covered by tests with a stand-in model. What we did confirm live is the
   failure path: without an AI answer the payment was refused, and the report page says that the AI did not answer.
@@ -212,7 +242,7 @@ Overpay accepted our token but rejected every order, see [Limitations](#limitati
 
 A company pays a monthly fee in ZEC for a hosted third key (0.05 ZEC for 30 days in the demo, both are
 settings). The running cost is mostly AI. Payment checks run only on payments that already passed every rule.
-Reports also run after a refusal. Both are capped per day. Overpay reports the charge for
+Reports also run after a refusal, and a letter is read when a person asks for it. All are capped per day. Overpay reports the charge for
 each answer and ThirdKey stores it with the decision. On 19 December ZecPay, with the same client
 and default model, paid about $0.0001 per AI call ([details](docs/ZECPAY.md)). ThirdKey's prompt is longer and
 its cost is not measured yet, so the fee is an example and not a calculated price.

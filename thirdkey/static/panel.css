@@ -14,6 +14,12 @@ label{display:block;font-weight:600}input{font:inherit;width:100%;padding:10px 1
 
 .head{display:flex;justify-content:space-between;align-items:start;gap:16px;flex-wrap:wrap}.summary{font-size:18px;max-width:72ch;margin-bottom:6px}.findings{margin:6px 0}.findings>li{display:grid;grid-template-columns:76px minmax(0,1fr);gap:16px;border-top:1px solid var(--line);padding:14px 0}.findings>li:first-child{border-top:0}.findings .chip{justify-self:start;align-self:start}.findings p{max-width:76ch}.plainly>li{grid-template-columns:minmax(0,1fr)}.next{font-weight:600}details{margin-top:4px;color:var(--soft);font-size:15px}summary{cursor:pointer;width:fit-content}.hint{background:#fbefcf;border-radius:8px;padding:8px 12px;margin-top:8px}.votes{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.shapes{position:absolute}.pair{display:flex;align-items:center;gap:10px;flex:none}
 
+textarea{font:inherit;width:100%;padding:10px 12px;border:1px solid #8b9a94;border-radius:8px;background:#fff;resize:vertical}.fields.wide{max-width:none;margin-top:14px}
+pre{margin:0 0 14px;padding:14px 16px;border-radius:8px;background:var(--paper);font:14px/1.55 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
+.verdict{border-color:var(--yes);box-shadow:inset 4px 0 var(--yes)}.verdict.check{border-color:var(--gold);box-shadow:inset 4px 0 var(--gold)}.verdict.stop{border-color:var(--no);box-shadow:inset 4px 0 var(--no)}.verdict.stop h2{color:var(--no)}.verdict h2{font-size:26px;margin:0}.verdict form{margin-top:14px}.verdict .head form{margin:0}
+.points{display:grid;gap:6px;margin-top:10px}.points li{padding-left:20px;position:relative;overflow-wrap:anywhere}.points li::before{content:"";position:absolute;left:0;top:8px;width:9px;height:9px;border-radius:50%;background:var(--soft)}.points .ok::before{background:var(--yes)}.points .check::before{background:var(--gold)}.points .stop::before{background:var(--no)}.points .stop{color:var(--no)}.points q{color:var(--soft)}
+.inline{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}.inline input{flex:1 1 220px;width:auto}
+
 /* Three keys */
 .plate{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .plate>*{display:grid;justify-items:center;align-content:start;gap:4px;text-align:center;font-weight:600}

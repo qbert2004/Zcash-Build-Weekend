@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS fees(
     proposal_id TEXT PRIMARY KEY, amount_zat INTEGER NOT NULL, paid_until REAL NOT NULL, at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS reports(
     id INTEGER PRIMARY KEY, at REAL NOT NULL, asked_by TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS letters(
+    id INTEGER PRIMARY KEY, at REAL NOT NULL, checked_by TEXT NOT NULL, level TEXT NOT NULL,
+    signs TEXT NOT NULL, strangers TEXT NOT NULL, ai INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(
     seq INTEGER PRIMARY KEY, at REAL NOT NULL, event TEXT NOT NULL,
@@ -232,6 +235,38 @@ class Store:
         with self._db() as db:
             r = db.execute("SELECT * FROM reports ORDER BY id DESC LIMIT 1").fetchone()
             return {**json.loads(r["body"]), "at": r["at"], "asked_by": r["asked_by"]} if r else None
+
+    def save_letter(self, who: str, level: str, strangers: list[str]) -> int:
+        """The text of a letter is never stored, only what was found."""
+        self._person(who)
+        with self._write() as db:
+            letter_id = db.execute(
+                "INSERT INTO letters(at, checked_by, level, signs, strangers) VALUES(?,?,?,'[]',?)",
+                (self.now(), who, level, json.dumps(strangers))).lastrowid
+            self._log(db, "letter_checked", {"by": who, "level": level}, self.now())
+            return letter_id
+
+    def letter_sent_to_ai(self, letter_id: int) -> None:
+        with self._write() as db:
+            db.execute("UPDATE letters SET ai=1 WHERE id=?", (letter_id,))
+
+    def letter_read(self, letter_id: int, level: str, signs: list[str]) -> None:
+        with self._write() as db:
+            db.execute("UPDATE letters SET level=?, signs=? WHERE id=?", (level, json.dumps(signs), letter_id))
+            self._log(db, "letter_read", {"level": level, "signs": signs}, self.now())
+
+    def letters_today(self) -> int:
+        with self._db() as db:
+            return db.execute("SELECT COUNT(*) n FROM letters WHERE ai=1 AND at > ?",
+                              (self.now() - DAY,)).fetchone()["n"]
+
+    def letter_warnings(self) -> dict[str, dict]:
+        """The latest "stop" letter of the last 30 days for each address nobody had approved."""
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM letters WHERE level='stop' AND at > ? ORDER BY id",
+                              (self.now() - 30 * DAY,)).fetchall()
+        return {a: {"at": r["at"], "by": r["checked_by"], "signs": json.loads(r["signs"])}
+                for r in rows for a in json.loads(r["strangers"])}
 
     def frozen(self) -> bool:
         with self._db() as db:

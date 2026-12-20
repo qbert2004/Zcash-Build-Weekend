@@ -64,6 +64,8 @@ DEMO_MEMBERS = dict(m.split("=", 1) for m in os.getenv("THIRDKEY_DEMO_MEMBERS", 
 AI_MODE = os.getenv("THIRDKEY_AI", "on").strip().lower()
 if AI_MODE not in ("on", "reports", "off"):
     raise SystemExit("THIRDKEY_AI must be on, reports or off")
+# The company's own names, people and projects, separated by commas. The AI never gets these words.
+PRIVATE_WORDS = tuple(w.strip() for w in os.getenv("THIRDKEY_PRIVATE_WORDS", "").split(",") if w.strip())
 DB_PATH = os.getenv("THIRDKEY_DB", "thirdkey.sqlite")
 COOLDOWN_SECONDS = float(os.getenv("THIRDKEY_COOLDOWN_HOURS", "24")) * 3600
 POLL_SECONDS = float(os.getenv("THIRDKEY_POLL_SECONDS", "5"))

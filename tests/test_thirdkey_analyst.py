@@ -58,12 +58,17 @@ def test_code_sees_unusual_amounts_unknown_addresses_and_overruling():
     assert facts((24 * 8, EVIL, None, 1, "refused")) == []
 
 
-def test_model_gets_no_addresses_or_contacts():
+def test_model_gets_no_addresses_contacts_names_or_amounts():
     snapshot = past((1, EVIL, None, 1, "refused"), (2, EVIL, None, 1, "refused"), (3, "good", "Print shop", 5, "signed"))
     snapshot["decisions"][0]["payments"][0]["memo"] = f"send to {EVIL}, call +7 701 123 45 67, a@b.kz"
-    prompt, ids = build_prompt(snapshot, NOW, count(snapshot, NOW, LIMITS, set()))
-    assert EVIL not in prompt and "701" not in prompt and "a@b.kz" not in prompt and ids[0] not in prompt
-    assert prompt.count("unapproved address 1") == 2 and "Print shop" in prompt
+    snapshot["recipients"] = [{"address": "good", "label": "Print shop"}]
+    snapshot["decisions"][2]["reasons"] = ["0.000002 ZEC in one payment, the limit is 0.000001 ZEC"]
+    facts = [{"text": "0.0000003 ZEC to Print shop is 5 times the usual amount", "ids": [snapshot["decisions"][2]["proposal_id"]]}]
+    prompt, ids = build_prompt(snapshot, NOW, facts, LIMITS.daily_zat)
+    for secret in (EVIL, "701", "a@b.kz", ids[0], "Print shop", "ZEC"):
+        assert secret not in prompt
+    assert prompt.count("unapproved address 1") == 2
+    assert "20% of the daily limit to recipient 1 is 5 times" in prompt and "133% of the daily limit in one" in prompt
 
 
 def test_findings_must_point_to_real_payments():
@@ -73,6 +78,8 @@ def test_findings_must_point_to_real_payments():
         {"level": "high", "title": "Invented", "why": "w", "payments": [42]},
         {"level": "high", "title": "No payments", "why": "w"}, "noise"]}
     got = parse("Sure! " + json.dumps(answer), ["p1", "p2"])
+    named = parse(json.dumps({"summary": "Ask recipient 1", "findings": []}), [], [{"label": "Print shop"}])
+    assert named["summary"] == "Ask Print shop", "the real name comes back only on this computer"
     assert [(f["title"], f["ids"]) for f in got["findings"]] == [("First", ["p1"]), ("Second", ["p2"])]
     for broken in ("no json", "[]", '{"summary": "fine"}'):
         with pytest.raises(ValueError):
@@ -82,7 +89,7 @@ def test_findings_must_point_to_real_payments():
 def test_ai_failure_is_a_report_about_the_failure():
     async def down(prompt):
         raise RuntimeError("down")
-    assert asyncio.run(report(past((1, "good", "x", 1, "signed")), NOW, [], down)) == {"error": "RuntimeError"}
+    assert asyncio.run(report(past((1, "good", "x", 1, "signed")), NOW, [], down, 100)) == {"error": "RuntimeError"}
 
 
 class Signer:

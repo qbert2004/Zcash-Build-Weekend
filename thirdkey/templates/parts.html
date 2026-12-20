@@ -8,9 +8,10 @@
     {% if d.verdict == "refused" and (not d.outcome or d.outcome[1].startswith("Waiting")) %}<p class="note">The two people can still approve it together.</p>{% endif %}
     {% if d.txid %}<code title="{{ d.txid }}">Transaction {{ d.txid|short }}</code>{% endif %}</div>
   <div class="end">{% if d.outcome %}<span class="chip {{ d.outcome[0] }}">{{ d.outcome[1] }}</span>{% endif %}<time>{{ d["at"]|when }}</time></div></li>{% endmacro %}
+{% macro fraud(x) %}{% if x %}<p class="hint"><b>This address came in a letter marked “Do not pay yet”</b> ({{ x["at"]|when }}, checked by the {{ x.by }}).{% for s in x.signs %} {{ signs[s] }}.{% endfor %} Call the supplier on a number you already had.</p>{% endif %}{% endmacro %}
 {% macro waiting(requests, me) %}{% if requests %}<section class="card ask"><h2>Waiting for the second person</h2><ul>
   {% for r in requests %}<li><div><b>{{ r.label if r.kind == "recipient" else "Turn the key on" }}</b>
-  <small>asked by the {{ r.asked_by }}</small>{% if r.address %}<code>{{ r.address }}</code>{% endif %}</div>
+  <small>asked by the {{ r.asked_by }}</small>{% if r.address %}<code>{{ r.address }}</code>{% endif %}{{ fraud(r.letter) }}</div>
   <div class="pair">{% if r.asked_by == me %}<small>The other person must confirm</small>{% endif %}
   <form method="post" action="/requests/{{ r.id }}/decline"><button class="quiet">{{ "Withdraw" if r.asked_by == me else "Decline" }}</button></form>
   {% if r.asked_by != me %}<form method="post" action="/requests/{{ r.id }}/confirm"><button>Confirm</button></form>{% endif %}</div></li>{% endfor %}</ul></section>{% endif %}{% endmacro %}
@@ -25,7 +26,7 @@
   {% for p in d.payments %}<code>{{ p.address }}</code>{% if p.memo %}<p class="memo">{{ p.memo }}</p>{% endif %}{% endfor %}
   <p class="votes">{% for who, vote in d.votes.items() %}<span class="chip {{ {'yes': 'paid', 'no': 'due'}.get(vote, '') }}">{{ who|capitalize }} {{ {"yes": "signed", "no": "declined"}.get(vote, "has not signed") }}</span>{% endfor %}<span class="chip due">ThirdKey refused</span></p>
   {% for r in d.reasons %}<p class="no">{{ r }}</p>{% endfor %}
-  {% for f in d.hints %}<p class="hint"><b>AI: {{ f.title }}.</b> {{ f.next or f.why }}</p>{% endfor %}</div>
+  {{ fraud(d.letter) }}{% for f in d.hints %}<p class="hint"><b>AI: {{ f.title }}.</b> {{ f.next or f.why }}</p>{% endfor %}</div>
   <div class="pair"><form method="post" action="/demo/payments/{{ d.proposal_id }}/decline"><button class="quiet" {% if busy %}disabled{% endif %}>{{ "Cancel payment" if d.author == me else "Decline" }}</button></form>
   {% if not mine %}<form method="post" action="/demo/payments/{{ d.proposal_id }}/approve"><button {% if busy %}disabled{% endif %}>Approve</button></form>{% endif %}</div></li>{% endfor %}</ul></section>{% endif %}{% endfor %}{% endmacro %}
 {% macro screen(run, usage, limits, days_ahead) %}<section class="card screen" {% if run.running %}data-busy{% endif %} aria-live="polite">

@@ -1,0 +1,6 @@
+<section class="card"><h2>{{ "Check another letter" if letter else "Paste the letter" }}</h2>
+  {% if samples %}<nav class="tabs" aria-label="Examples">{% for id, s in samples.items() %}<a href="/app/letters?example={{ id }}#text">{{ s[0] }}</a>{% endfor %}</nav>{% endif %}
+  <form method="post" action="/letters" class="fields wide">
+    <label for="text">Letter or invoice</label><textarea id="text" name="text" rows="10" maxlength="5000" spellcheck="false" required>{{ draft }}</textarea>
+    <button>Check</button><small>The letter is not saved. ThirdKey keeps only the result and the unknown addresses from it.</small>
+  </form></section>

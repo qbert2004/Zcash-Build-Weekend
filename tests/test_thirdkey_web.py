@@ -65,11 +65,11 @@ def test_memo_is_escaped(world):
 
 def test_panel_says_when_ai_review_is_off(world):
     store, _, person = world
-    assert "AI review is off" in person("director").get("/app/overview").text
+    assert "Only the coded rules decide" in person("director").get("/app/overview").text
     c = TestClient(create_app(store, Service(store, None, lambda prompt: None), CODES))
     c.post("/login", data={"code": CODES["director"]})
     page = c.get("/app/overview").text
-    assert "Latest payments" in page and "AI review is off" not in page
+    assert "Latest payments" in page and "Only the coded rules decide" not in page
 
 
 def test_panel_shows_the_fee_and_asks_for_its_address(tmp_path):
