@@ -223,6 +223,10 @@ def test_compiler_exact_example_and_wire_payload(monkeypatch):
 
 
 def test_studio_examples():
+    q = compile_query("Ограничь платежи одному поставщику до 3 раз в сутки. "
+                      "После 4 отказов подряд заблокируй ключ на 12 часов.")
+    assert q.numbers == (3, 4, 12)
+    assert "заблокируй ключ на N3 часов" in q.prompt
     compile_query("Require memo. One payment per recipient per day. At night from 22 to 6 UTC halve the limit.")
     compile_query("Require memo. On weekends halve the limit. New recipients first 7 days maximum 20% of daily limit.")
 
