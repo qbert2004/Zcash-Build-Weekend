@@ -6,9 +6,7 @@
 
 ## Team
 
-| Name | Role |
-|------|------|
-| *Your Name Here* | Developer |
+See [Team and submission](../README.md#team-and-submission).
 
 ## Problem and Solution
 
