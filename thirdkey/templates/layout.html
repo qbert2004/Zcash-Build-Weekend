@@ -4,5 +4,12 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ThirdKey</title><link rel="stylesheet" href="/static/panel.css">
 </head>
-<body>{% block body %}{% endblock %}</body>
+<body>
+{% if request.app.state.studio_token_ready is defined %}
+<p class="note" role="status">Local demo · No wallet ·
+  {% if request.app.state.studio_token_ready() %}<b>Overpay key loaded</b> · Sending a prompt uses real credits.
+  {% else %}<b>Overpay key missing</b> · Set OVERPAY_TOKEN in .env and refresh.{% endif %}
+</p>
+{% endif %}
+{% block body %}{% endblock %}</body>
 </html>

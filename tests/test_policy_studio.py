@@ -260,3 +260,24 @@ def test_remove_requires_both_roles_without_ai(store):
     assert not store.check(pay("night", 60), SAT)
     assert store.check(pay("night", 101), SAT)
     assert store.audit_intact()
+
+
+def test_live_studio_reads_key_only_on_server(tmp_path, monkeypatch):
+    from scripts import studio_local
+
+    monkeypatch.setattr(studio_local, "ROOT", tmp_path)
+    calls = []
+
+    async def capture(prompt, *, token):
+        calls.append(token)
+        return {"description": '{"rules":{"require_memo":true},"questions":[],"unsupported":[]}'}
+
+    monkeypatch.setattr(studio_local, "infer", capture)
+    d = TestClient(studio_local.local_app(), base_url="http://127.0.0.1:8010")
+    assert "Overpay key missing" in d.get("/").text
+    d.post("/login", data={"code": "director-demo"})
+    (tmp_path / ".env").write_text("OVERPAY_TOKEN=temporary-example", encoding="utf8")
+    preview = d.post("/policies/preview", data={"action": "compile", "instructions": "Require memo"})
+    assert "Overpay key loaded" in preview.text and "temporary-example" not in preview.text and not calls
+    result = d.post("/policies/run", data={"token": token(preview)})
+    assert "Approve and send" in result.text and calls == ["temporary-example"]

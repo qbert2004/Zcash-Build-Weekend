@@ -8,21 +8,31 @@ from thirdkey.rules import BOUNDS, validate
 
 # Fail closed. Never forward the original text, even if it looks like a policy.
 WORDS = frozenset("""
-одному одного один одна раз раза разу платеж платежа платежей платёж платежи платёжный
-поставщику поставщика поставщиков контрагенту получателя получателю получателей получателям поставщикам адрес адресу
-не более больше меньше максимум минимум только в на за для по к и или при если было
-сутки суток каждые день дня дней первых первые первый после отказа отказов отказ подряд стоп пауза
-паузы паузу остановить часов часа час ч часы часовой ночью ночной лимит лимита лимиты оплаты оплату платежу
-вдвое два ниже снизить снизь уменьши уменьшить до с от
-выходные выходным выходных выходного субботу воскресенье процент процентов дневного дневной
-новый новым новых нового новому активации обязательно обязательное обязательным обязателен обязательна требовать требуй
-назначение назначением платежом без пустого пустым запретить каждого каждый всех всегда комментарий
-транзакция транзакции транзакцию транзакций перевод перевода переводов разрешить разрешай
-a an the only one two once twice per at night day days hours hour h from to between and
-payment payments transaction transactions supplier suppliers recipient recipients address payee
-no more than allow limit limits during each lower max maximum reduce by half halve weekend weekends on
-after consecutive refusals rejections pause for stop cool down cooldown new first daily of
-require required memo mandatory every non empty must have with within rolling utc
+одному одного один одна раз раза разу платеж платежа платежей платёж платежи платёжный поставщику
+поставщика поставщиков контрагенту получателя получателю получателей получателям поставщикам адрес
+адресу не более больше меньше максимум минимум только в на за для по к и или при если было сутки
+суток каждые день дня дней первых первые первый после отказа отказов отказ подряд стоп пауза паузы
+паузу остановить часов часа час ч часы часовой ночью ночной лимит лимита лимиты оплаты оплату
+платежу вдвое два ниже снизить снизь уменьши уменьшить до с от выходные выходным выходных выходного
+субботу воскресенье процент процентов дневного дневной новый новым новых нового новому активации
+обязательно обязательное обязательным обязателен обязательна требовать требуй назначение назначением
+платежом без пустого пустым запретить каждого каждый всех всегда комментарий транзакция транзакции
+транзакцию транзакций перевод перевода переводов разрешить разрешай сделай установи установить
+ограничь ограничить разреши разрешены разрешать разрешено запрети запрещены пусть можно нельзя
+никаких все любые платежам платежами платежах оплачивать платить отправлять чем чаще одной двух три
+минут рабочие дни время период между интервал включи включить отключи отключить снижай снижаем
+снижается сокращать сократить уменьшай уменьшать значения суммы сумма стандартного обычного лимиту
+лимитом суточного максимального уровня указывать комментарии комментария описание описания
+приостанови приостановить блокировать заблокировать блокировка блокировку блокируй ключ подпись
+отклонений отклонения отказе отказах последовательных последовательные сразу адреса адресов
+получатель поставщик тому же всем поставщиками please set enforce make must be cap impose decrease
+restrict block suspend key all transfers send same vendor vendors to any mandatory always include
+notes deny without approved approvals failed attempts stop signing consecutive rejected requests
+until next morning midnight saturday sunday only a an the one two once twice per at night day days
+hours hour h from between and payment payments transaction transactions supplier suppliers recipient
+recipients address payee no more than allow limit limits during each lower max maximum reduce by
+half halve weekend weekends on after refusals rejections pause for cool down cooldown new first
+daily of require required memo every non empty have with within rolling utc
 """.split())
 
 SCHEMA = f"""Only allowed optional rules, no code. Integer inclusive ranges {json.dumps(BOUNDS)}.
