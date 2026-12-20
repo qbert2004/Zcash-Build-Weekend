@@ -330,5 +330,5 @@ What the team decided and did:
 | Islam Mukhambetkali | User testing |
 | Repository | https://github.com/qbert2004/Zcash-Build-Weekend |
 | Application URL | Not applicable: the demo runs on your own computer, because it uses a local test chain |
-| Demo video | *add Telegram link* |
+| Demo video | https://t.me/zcashkz/595/1879 |
 | Commit | *add the full hash in the submission form* |
