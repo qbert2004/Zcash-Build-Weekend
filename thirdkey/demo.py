@@ -23,11 +23,12 @@ _ADDRESS = re.compile(r"[0-9a-zA-Z]{20,600}")
 
 class Demo:
     def __init__(self, command: list[str], shop: str = "", members: dict[str, str] | None = None,
-                 stranger: str = "", timeout: float = 400):
+                 stranger: str = "", timeout: float = 400, lab: bool = True):
         self.command, self.shop, self.timeout = command, shop, timeout
         self.members = members or {}
+        self.lab = lab  # ready scenarios with a shop and a thief, only on the local chain
         self.stranger = stranger  # a ready test address that nobody approved
-        self.prefix = shop.split("1")[0] + "1" if shop else ""
+        self.prefix = shop.split("1")[0] + "1" if shop else "" if lab else "utest1"
         self.manual = False
         self.closed: set[str] = set()
         self.title, self.lines, self.running = "", [], False
@@ -45,7 +46,7 @@ class Demo:
                 "The address of a real wallet does not work here")
 
     def start(self, scenario: str) -> bool:
-        return scenario in SCENARIOS and self._start(SCENARIOS[scenario][0], [scenario])
+        return self.lab and scenario in SCENARIOS and self._start(SCENARIOS[scenario][0], [scenario])
 
     def create(self, who: str, address: str, zat: int, memo: str) -> bool:
         """A payment typed in the panel. The memo travels as base64, so no shell ever reads it."""

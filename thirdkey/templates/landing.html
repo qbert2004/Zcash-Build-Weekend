@@ -6,7 +6,7 @@
 <section class="hero"><div>
   <h1>Two people <br>can be rushed. <br>The third key can’t.</h1>
   <p>ThirdKey holds one of three keys to your Zcash treasury. It signs everyday payments that pass your rules, and refuses the rest.</p>
-  <p class="actions">{% if demo %}<a class="button" href="{{ '/app/demo' if me else '/login?demo' }}">Try to rob the test vault</a>{% else %}<a class="button" href="/login">Open the treasury</a>{% endif %}
+  <p class="actions">{% if demo and demo.lab is not false %}<a class="button" href="{{ '/app/demo' if me else '/login?demo' }}">Try to rob the test vault</a>{% else %}<a class="button" href="/login">Open the treasury</a>{% endif %}
   <a class="plain" href="#how">See how it works</a></p></div>
   <div class="vault" data-vault>
     <p>Any two keys open the vault. Pick two.</p>

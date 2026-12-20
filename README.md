@@ -76,10 +76,10 @@ ThirdKey signs only if **every** line is true. The numbers are defaults and can 
 | Page | What it is for |
 |---|---|
 | Public page | What the key does, what a thief gets, the price |
-| Overview | Shielded balance read by the key itself, how much of the limits is used, latest payments |
+| Overview | What needs your answer, shielded balance read by the key itself, how much of the limits is used, latest payments |
 | Check a letter | Paste a letter or an invoice before paying it: what code sees, what AI may see, what is wrong with it |
-| New payment | Demo vault only: create a payment as one person, then approve or decline it as the other, as in the Zafe app |
-| Payments | Every decision with its reason, what became of the payment, the transaction id |
+| New payment | Demo vault only: the page says in advance who will have to sign. Create a payment as one person, then approve or decline it as the other, as in the Zafe app |
+| Payments | Every decision with its reason, which of the three keys signed, what became of the payment, the transaction id |
 | Recipients | Approved addresses. One person asks, the other confirms |
 | AI analysis | The AI report with the payments it is about, and the facts counted by code |
 | AI Policy Studio | Draft, audit and remove additional local restrictions with two approvals |
@@ -115,6 +115,19 @@ shows what the coded rules stop by themselves.
 In the same run the unpaid key refused 0.6 ZEC, signed its own 0.05 ZEC fee, saw it on the chain and started
 working. With the key frozen, director and accountant still paid 2 ZEC themselves.
 
+### On the public Zcash testnet
+
+On 20 December 2026 we also ran a vault on the public testnet through the website, with 0.125 TAZ from a faucet. A
+second, separate vault played the shop, and its own wallet then showed exactly 0.04 TAZ.
+
+| Payment | Who signed | Block | Transaction |
+|---|---|---|---|
+| 0.01 TAZ, inside the limits | Accountant and ThirdKey | 4766574 | `8514e1d89a6f3a93e72a11fac1d28b8031d5ecfe61956b723fce223d269571ad` |
+| 0.03 TAZ, over the limit | ThirdKey refused, director and accountant signed | 4766580 | `f89f83075bb949cc53d2434192c6461b4f8508464124a27eef7409759c40aab8` |
+
+Both payments are shielded, so an explorer shows that they exist, but no amount, sender or recipient. The attacks in
+the table above ran on the local chain only.
+
 ## Zcash
 
 - Shielded payments in the Ironwood pool, so outsiders see neither the amounts nor the suppliers.
@@ -135,7 +148,7 @@ Needs Python 3.12 and, for the live parts, Linux or WSL with Rust and
 
 ```bash
 pip install -r requirements.txt pytest
-pytest                              # unit tests, no network, expect "121 passed"
+pytest                              # unit tests, no network, expect "123 passed"
 cp .env.example .env                # add OVERPAY_TOKEN
 ```
 
@@ -157,7 +170,18 @@ bash scripts/live/demo.sh           # starts a vault with 20 test ZEC, then in a
 python -m thirdkey demo-data/demo.env   # website at http://127.0.0.1:8010
 ```
 
-Open the website and choose **Try to rob the test vault**. The attack lab walks through the setup, then every
+To use the public Zcash testnet instead of a local chain:
+
+```bash
+BIRTHDAY=<current testnet height> bash scripts/live/testnet.sh   # prints the vault's address
+python -m thirdkey demo-data/testnet.env                         # website at http://127.0.0.1:8020
+```
+
+Send test coins to that address, for example from the [Valar faucet](https://faucet.testnet.valargroup.dev), and wait
+for about 10 blocks. The limits there are small (0.02 ZEC per payment), a new recipient can be paid at once, and
+there is no attack lab. It also needs no `ths`.
+
+Open the local website and choose **Try to rob the test vault**. The attack lab walks through the setup, then every
 button starts a real payment on the local chain. On **New payment** you do it by hand: create a payment as the
 accountant, switch to the director and approve or decline it. In real use each person does this in their own
 Zafe app and the website never holds their keys. In the demo it passes your click to their Zafe members on the
@@ -300,7 +324,7 @@ Overpay errors leave the active policy intact. The separate evaluation script us
 - **Historical Overpay availability.** On 20 December 2026 Overpay rejected our orders with `upstream_unavailable` for
   hours, on models from eight vendors, and charged nothing. It worked again at 20:28 Astana time. During that time
   ThirdKey refused payments that needed an AI check, and the pages said that the AI did not answer.
-- Experimental and unaudited, like the Zafe code under it. Tested on regtest only. Do not use real funds.
+- Experimental and unaudited, like the Zafe code under it. Tested on a local chain and on the public testnet only. Do not use real funds.
 - **Known vulnerabilities in libraries.** On 20 December 2026 we checked every library against the
   [OSV database](https://osv.dev). The installed Python libraries of the website had none (only the `pip`
   installer did). The pinned `zafe` program links 16 Rust libraries with open advisories (two only say

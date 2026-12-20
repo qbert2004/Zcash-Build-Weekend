@@ -20,8 +20,8 @@ store = Store(config.DB_PATH, config.limits(), config.COOLDOWN_SECONDS, config.f
 service = Service.private_service(store, ZafeSigner(config.zafe_command()), config.AI_MODE,
                                   config.LOCAL_MODEL, config.PRIVATE_WORDS)
 command = config.demo_command()
-demo = Demo(command, config.DEMO_SHOP, config.DEMO_MEMBERS, config.DEMO_STRANGER) if command else None
-print("ThirdKey is at http://127.0.0.1:8010", flush=True)
+demo = Demo(command, config.DEMO_SHOP, config.DEMO_MEMBERS, config.DEMO_STRANGER, lab=config.DEMO_LAB) if command else None
+print(f"ThirdKey is at http://127.0.0.1:{config.PORT}", flush=True)
 uvicorn.run(create_app(store, service, config.codes(), config.POLL_SECONDS, demo,
                        policy_infer=infer_with_backup if config.AI_MODE != "off" else None),
-            host="127.0.0.1", port=8010, log_level="warning", server_header=False)
+            host="127.0.0.1", port=config.PORT, log_level="warning", server_header=False)

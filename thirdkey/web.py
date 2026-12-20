@@ -99,6 +99,11 @@ def outcome(decision: dict, network: dict[str, dict], now: float = 0) -> tuple[s
     return "closed", "Closed, no money moved"
 
 
+def votes_of(seen: dict, demo: Demo) -> dict[str, str]:
+    return {who: "yes" if member in seen["approved"] else "no" if member in seen["declined"] else ""
+            for who, member in demo.members.items()}
+
+
 def still_open(decisions: list[dict], network: dict[str, dict], demo: Demo, now: float = 0) -> list[dict]:
     """Payments that the two people can still approve together, or must cancel because they hold money."""
     found = []
@@ -110,8 +115,7 @@ def still_open(decisions: list[dict], network: dict[str, dict], demo: Demo, now:
         if not left and (seen["signatures"] >= 2 or d["verdict"] == "signed"
                          or (d["verdict"] == "reserved" and demo.running)):
             continue
-        votes = {who: "yes" if member in seen["approved"] else "no" if member in seen["declined"] else ""
-                 for who, member in demo.members.items()}
+        votes = votes_of(seen, demo)
         author = next((who for who, member in demo.members.items() if member == seen["author"]), "")
         found.append({**d, "votes": votes, "author": author, "stuck": left})
     return found
@@ -141,9 +145,13 @@ def replay(demo: Demo, decisions: list[dict]) -> dict:
             "manual": demo.manual, "waiting": waiting, "paid": paid, "blocked": blocked, "failed": any(k == "fail" for k, _ in steps)}
 
 
+def cookie(request: Request) -> str:
+    """Browsers send a cookie to every port of a computer, so two vaults side by side need different names."""
+    return f"{COOKIE}_{request.url.port or 80}"
+
+
 def create_app(store: Store, service: Service, codes: dict[str, str], poll_seconds: float = 0,
                demo: Demo | None = None, *, policy_infer=None) -> FastAPI:
-    cookie = "thirdkey_preview_session" if getattr(demo, "simulated", False) else COOKIE
     sessions: dict[str, tuple[str, float]] = {}
     guess = asyncio.Lock()
     jobs: set[asyncio.Task] = set()
@@ -206,10 +214,10 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
     templates.env.globals["version"] = max(int(f.stat().st_mtime) for f in (HERE / "static").iterdir())
     templates.env.filters["when"] = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%d %b, %H:%M UTC")
     templates.env.filters["short"] = lambda a: a if len(a) < 24 else f"{a[:12]}…{a[-8:]}"
-    pages = {k: v for k, v in PAGES.items() if demo or k not in ("pay", "demo")}
+    pages = {k: v for k, v in PAGES.items() if (k != "pay" or demo) and (k != "demo" or (demo and demo.lab))}
 
     def who(request: Request) -> str | None:
-        role, until = sessions.get(request.cookies.get(cookie, ""), (None, 0.0))
+        role, until = sessions.get(request.cookies.get(cookie(request), ""), (None, 0.0))
         return role if time.monotonic() < until else None
 
     def current(request: Request) -> str:
@@ -234,7 +242,9 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
         network = getattr(service.signer, "network", {})
         for d in data["decisions"]:
             d["outcome"] = outcome(d, network, 0 if demo and demo.running else store.now())
-            d["txid"] = (network.get(d["proposal_id"]) or {}).get("txid")
+            seen = network.get(d["proposal_id"]) or {}
+            d["txid"] = seen.get("txid")
+            d["votes"] = votes_of(seen, demo) if demo and "approved" in seen else {}
         by_id = {d["proposal_id"]: d for d in data["decisions"]}
         report = store.last_report()
         findings = [{**f, "payments": [by_id[i] for i in f["ids"] if i in by_id]}
@@ -284,15 +294,15 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
             "has_password": [p for p in PEOPLE if store.has_password(p)]}, status_code=status)
 
     def sign_in(request: Request, role: str) -> RedirectResponse:
-        previews.pop(request.cookies.get(cookie, ""), None)
-        sessions.pop(request.cookies.get(cookie, ""), None)
+        previews.pop(request.cookies.get(cookie(request), ""), None)
+        sessions.pop(request.cookies.get(cookie(request), ""), None)
         response, now = back(request), time.monotonic()
         for old in [t for t, (_, until) in sessions.items() if until <= now]:
             previews.pop(old, None)
             del sessions[old]
         token = secrets.token_urlsafe(32)
         sessions[token] = role, now + SESSION_SECONDS
-        response.set_cookie(cookie, token, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
+        response.set_cookie(cookie(request), token, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
         return response
 
     @app.get("/", response_class=HTMLResponse)
@@ -344,8 +354,8 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
 
     @app.post("/logout")
     def logout(request: Request):
-        previews.pop(request.cookies.get(cookie, ""), None)
-        sessions.pop(request.cookies.get(cookie, ""), None)
+        previews.pop(request.cookies.get(cookie(request), ""), None)
+        sessions.pop(request.cookies.get(cookie(request), ""), None)
         return RedirectResponse("/", 303)
 
     @app.get("/app")
@@ -491,7 +501,7 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
                 if word == "approve" and d["votes"].get(me) == "yes":
                     raise NotAllowed("You have already signed this payment. The other person must approve it")
                 started(demo.answer(me, proposal_id, "cancel" if word == "decline" and d["author"] == me else word))
-            return act(request, change)
+            return act(request, change, to="pay")  # the page that shows the keys at work
 
     previews = mount_studio(app, templates, store, who, cookie, policy_infer, pages, demo, service.private)
     return app

@@ -57,6 +57,8 @@ def zafe_command() -> list[str]:
 
 DEMO_SHOP = os.getenv("THIRDKEY_DEMO_SHOP", "")
 DEMO_STRANGER = os.getenv("THIRDKEY_DEMO_STRANGER", "")
+# "test" means the public Zcash testnet: payments by hand, but no attack lab, which needs a chain of its own.
+DEMO_LAB = os.getenv("THIRDKEY_DEMO_NETWORK", "regtest") == "regtest"
 # Which Zafe member is which person: director=<id>,accountant=<id>
 DEMO_MEMBERS = dict(m.split("=", 1) for m in os.getenv("THIRDKEY_DEMO_MEMBERS", "").split(",") if "=" in m)
 # Overpay is reserved for Policy Studio. Payment and letter analysis stays in process.
@@ -67,5 +69,6 @@ if AI_MODE not in ("on", "reports", "off"):
 # The company's own names, people and projects, separated by commas. The AI never gets these words.
 PRIVATE_WORDS = tuple(w.strip() for w in os.getenv("THIRDKEY_PRIVATE_WORDS", "").split(",") if w.strip())
 DB_PATH = os.getenv("THIRDKEY_DB", "thirdkey.sqlite")
+PORT = int(os.getenv("THIRDKEY_PORT", "8010"))
 COOLDOWN_SECONDS = float(os.getenv("THIRDKEY_COOLDOWN_HOURS", "24")) * 3600
 POLL_SECONDS = float(os.getenv("THIRDKEY_POLL_SECONDS", "5"))

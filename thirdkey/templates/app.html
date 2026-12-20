@@ -2,18 +2,21 @@
 {% block body %}
 <aside>
   <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="28" height="28">ThirdKey</a>
-  <nav>{% for id, name in pages.items() %}<a href="/app/{{ id }}"{% if id == page %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}<a href="/policies"{% if page == "policies" %} aria-current="page"{% endif %}>AI Policy Studio</a></nav>
+  <nav>{% for title, ids in (("Money", ("overview", "pay", "payments", "recipients")), ("Protection", ("letters", "analysis", "rules", "log")), ("Test it", ("demo",))) if ids|select("in", pages)|list %}<small>{{ title }}</small>
+  {% for id in ids if id in pages %}<a href="/app/{{ id }}"{% if id == page %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-{{ id }}"/></svg>{{ pages[id] }}</a>{% endfor %}
+  {% if title == "Protection" %}<a href="/policies"{% if page == "policies" %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-rules"/></svg>AI Policy Studio</a>{% endif %}{% endfor %}</nav>
   <div class="person"><small>You are the</small>
   {% if demo and me not in has_password %}<div class="switch">{% for role in ("director", "accountant") %}<form method="post" action="/demo/enter/{{ role }}"><button{% if role == me %} aria-pressed="true"{% endif %}>{{ role|capitalize }}</button></form>{% endfor %}</div>
   {% else %}<b>{{ me|capitalize }}</b>{% endif %}
   <form method="post" action="/logout"><button class="link">Sign out</button></form></div>
 </aside>
-<main>
+<main data-page="{{ page }}">
   {% if simulated %}<small>Simulated vault · No real funds · Overpay {% if request.app.state.studio_token_ready() %}key loaded · AI requests use credits{% else %}key missing{% endif %}</small>{% endif %}
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   {% block content %}
+  {% if page == "pay" %}{% include "forms/pay.html" %}{% endif %}
   <div id="live" data-src="/app/{{ page }}{{ '?show=' ~ filter if filter }}">{% include "live.html" %}</div>
-  {% include ["forms/" ~ page ~ ".html"] ignore missing %}
+  {% if page != "pay" %}{% include ["forms/" ~ page ~ ".html"] ignore missing %}{% endif %}
   {% endblock %}
 </main>
 {% endblock %}

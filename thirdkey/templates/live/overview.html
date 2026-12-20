@@ -1,12 +1,16 @@
 {% import "parts.html" as ui %}
-<h1>Treasury</h1>
+<div class="title"><h1>Treasury</h1><p class="lead">Your money, what ThirdKey has signed, and what needs your answer.</p></div>
+{{ ui.waiting(requests, me) }}
+{% if demo %}{{ ui.approvals(open, me, run.running) }}{% endif %}
+{% if not recipients and not requests %}<section class="card start"><div><h2>Start here: approve the first recipient</h2><p>ThirdKey pays only addresses that both of you approved. Until there is one, it refuses everything.</p></div>
+  <a class="button" href="/app/{{ 'demo' if 'demo' in pages else 'recipients' }}">{{ "Set up the test vault" if "demo" in pages else "Add a recipient" }}</a></section>{% endif %}
 <div class="top"><section class="card balance"><span>Shielded balance</span>
   <b>{{ balance.total_zat|zec if balance else "Reading the vault…" }}</b>
   <small>{% if balance %}Block {{ balance.height }}, {{ "simulated" if simulated else "read by the key itself" }}{% endif %}</small></section>
   <section class="card meters">{{ ui.meter("Signed in 24 hours", usage.day_zat, limits.daily_zat) }}{{ ui.meter("Signed in 7 days", usage.week_zat, limits.weekly_zat) }}</section></div>
-{{ ui.waiting(requests, me) }}
-{% if demo %}{{ ui.approvals(open, me, run.running) }}{% endif %}
+<nav class="tiles" aria-label="What you can do">
+  {% for id, name, text in (("pay", "Make a payment", "Small ones go out at once"), ("letters", "Check a letter", "Got an invoice? Check it before you pay"), ("recipients", "Add a recipient", "The other person confirms it")) if id in pages %}<a class="card" href="/app/{{ id }}"><svg class="icon" aria-hidden="true"><use href="#i-{{ id }}"/></svg><span><b>{{ name }}</b>{{ text }}</span></a>{% endfor %}</nav>
 <section class="card"><h2>Latest payments</h2>
-  {% if not decisions %}<p class="note">No payments yet. {% if demo %}Set up the vault in the <a href="/app/demo">Attack lab</a> first.{% else %}Propose one in Zafe and it will appear here.{% endif %}</p>{% endif %}
+  {% if not decisions %}<p class="note">No payments yet. {% if demo and demo.lab is not false %}Set up the vault in the <a href="/app/demo">Attack lab</a> first.{% elif demo %}Approve a recipient first, then make a <a href="/app/pay">payment</a>.{% else %}Propose one in Zafe and it will appear here.{% endif %}</p>{% endif %}
   <ol class="decisions">{% for d in decisions[:5] %}{{ ui.payment(d) }}{% endfor %}</ol>
   {% if decisions|length > 5 %}<p><a href="/app/payments">All {{ decisions|length }} payments</a></p>{% endif %}</section>

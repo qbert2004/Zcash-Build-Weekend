@@ -32,7 +32,9 @@ def test_preview(tmp_path, monkeypatch):
         assert d.post("/demo/run/" + action).status_code == 200
         page = wait("/app/demo")
         assert ("Simulated transfer" if action in ("fee", "invoice", "together", "split") else "Stopped.") in page
-    assert "Signed 4" in d.get("/app/payments").text
+    payments = d.get("/app/payments").text
+    assert "Signed by ThirdKey 4" in payments
+    assert "Paid 5" in payments
     d.post("/demo/pay", data={"address":"udemo1printshop00000000001", "amount":"3"})
     wait("/app/pay")
     import re

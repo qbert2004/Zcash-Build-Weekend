@@ -1,6 +1,6 @@
 {% import "parts.html" as ui %}
-<h1>Payments</h1>
-<nav class="tabs" aria-label="Filter">{% for id, name in (("", "All"), ("signed", "Signed"), ("refused", "Refused")) %}<a href="/app/payments{{ '?show=' ~ id if id }}"{% if filter == id %} aria-current="true"{% endif %}>{{ name }} {{ decisions|selectattr("verdict", "equalto", id)|list|length if id else decisions|length }}</a>{% endfor %}</nav>
-<section class="card">{% set rows = decisions|selectattr("verdict", "equalto", filter)|list if filter else decisions %}
+<div class="title"><h1>Payments</h1><p class="lead">Every payment ThirdKey was asked to sign: what it decided, which keys signed, and what happened to the money.</p></div>
+<nav class="tabs" aria-label="Filter">{% set lists = {"": decisions, "paid": decisions|selectattr("outcome")|selectattr("outcome.0", "equalto", "paid")|list, "signed": decisions|selectattr("verdict", "equalto", "signed")|list, "refused": decisions|selectattr("verdict", "equalto", "refused")|list} %}{% for id, name in (("", "All"), ("paid", "Paid"), ("signed", "Signed by ThirdKey"), ("refused", "Refused by ThirdKey")) %}<a href="/app/payments{{ '?show=' ~ id if id }}"{% if filter == id %} aria-current="true"{% endif %}>{{ name }} {{ lists[id]|length }}</a>{% endfor %}</nav>
+<section class="card">{% set rows = lists[filter] if filter in lists else decisions %}
   {% if not rows %}<p class="note">Nothing here yet.</p>{% endif %}
   <ol class="decisions">{% for d in rows %}{{ ui.payment(d) }}{% endfor %}</ol></section>

@@ -1,8 +1,14 @@
+{% set due = fee and paid_until <= now %}{% set room = [limits.per_payment_zat, limits.daily_zat - usage.day_zat, limits.weekly_zat - usage.week_zat]|min %}
+<div class="title"><h1>New payment</h1><p class="lead">Two of the three keys must sign. You are the first, then ThirdKey or the {{ other }}.</p></div>
 <section class="card"><h2>Pay as the {{ me }}</h2>
-  <form method="post" action="/demo/pay" class="fields">
-    <label for="to">To</label><input id="to" name="address" list="known" placeholder="Pick a recipient or paste an address" spellcheck="false" autocomplete="off" required>
-    <datalist id="known">{% for r in recipients %}<option value="{{ r.address }}">{{ r.label }}</option>{% endfor %}{% if demo.stranger and demo.stranger not in known %}<option value="{{ demo.stranger }}">A new test address, nobody approved it</option>{% endif %}</datalist>
-    <label for="amount">Amount, ZEC</label><input id="amount" name="amount" inputmode="decimal" placeholder="0.25" autocomplete="off" required>
-    <label for="memo">What is it for?</label><input id="memo" name="memo" maxlength="120" autocomplete="off">
+  <form method="post" action="/demo/pay" class="send" data-room="{{ 0 if frozen or pause_until > now or missing_model or due else [room, 0]|max }}" data-other="{{ other }}" data-why="{{ "the key is frozen" if frozen else "the key is paused" if pause_until > now else "local review is unavailable" if missing_model else "ThirdKey waits for its fee" if due }}">
+    <div><label for="to">To</label><input id="to" name="address" list="known" placeholder="Pick a recipient or paste an address" spellcheck="false" autocomplete="off" required>
+    <datalist id="known">{% for r in recipients %}<option value="{{ r.address }}">{{ r.label }}</option>{% endfor %}{% if demo.stranger and demo.stranger not in known %}<option value="{{ demo.stranger }}">A new test address, nobody approved it</option>{% endif %}</datalist></div>
+    <div><label for="amount">Amount, ZEC</label><input id="amount" name="amount" inputmode="decimal" placeholder="0.25" autocomplete="off" required></div>
+    <div><label for="memo">What is it for?</label><input id="memo" name="memo" maxlength="120" placeholder="Invoice 101" autocomplete="off"></div>
+    <div class="picks">{% for r in recipients %}<button type="button" class="pick" data-fill="{{ r.address }}"{% if r.active_from <= now %} data-active="1"{% endif %}>{{ r.label }}</button>{% endfor %}
+    {% if demo.stranger and demo.stranger not in known %}<button type="button" class="pick" data-fill="{{ demo.stranger }}">A new test address</button>{% endif %}
+    {% if not recipients %}<small>No approved recipients yet. <a href="/app/{{ 'demo' if 'demo' in pages else 'recipients' }}">Approve one first</a>, or the {{ other }} will have to confirm.</small>{% endif %}</div>
+    <p class="fate" role="status">Fill in the address and the amount to see who has to sign.</p>
     <button>Create and sign</button>
   </form></section>

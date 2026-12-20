@@ -3,7 +3,7 @@
 <p class="lead">{% if simulated %}This preview runs the actual ThirdKey rules with simulated signatures and test funds. No payment reaches a network.{% else %}Each button runs real Zafe members and real shielded transactions on a local test network. The money is not real.{% endif %}</p>
 {% set shop = known.get(demo.shop) %}{% set pay = known.get(fee.address) if fee else None %}
 {% set ready = shop and shop.active_from <= now and (not fee or (pay and pay.active_from <= now)) %}
-{% if not ready or (fee and paid_until <= now) %}<section class="card setup"><h2>First, set up the vault</h2><ol>
+{% set done = ready and (not fee or paid_until > now) %}{% if not done %}<section class="card setup"><h2>First, set up the vault</h2><ol>
   {% for item, address, label in ((shop, demo.shop, "Print shop"), (pay, fee.address if fee else "", "ThirdKey fee")) if address %}
   <li class="{{ 'done' if item }}"><span>{% if item %}{{ label }} is approved{% elif address in asked %}{{ label }}: the {{ other }} must confirm{{ ". Switch person on the left." if me not in has_password else " below." if requests|rejectattr('asked_by', 'equalto', me)|list else "." }}{% else %}Approve {{ label }} as a recipient{% endif %}</span>
   {% if not item and address not in asked %}<form method="post" action="/recipients"><input type="hidden" name="address" value="{{ address }}"><input type="hidden" name="label" value="{{ label }}"><button>Ask to approve</button></form>{% endif %}</li>{% endfor %}
@@ -11,10 +11,11 @@
   {% if not ready and shop and (pay or not fee) %}<form method="post" action="/demo/clock"><button>Skip 24 hours</button></form>{% endif %}</li>
   {% if fee %}<li class="{{ 'done' if paid_until > now }}"><span>{{ "The key is paid for" if paid_until > now else "Pay for the key with the first button below" }}</span></li>{% endif %}</ol></section>{% endif %}
 {{ ui.waiting(requests, me) }}
+{% if not done %}<p class="lead">The buttons below open as soon as the setup is done. Otherwise ThirdKey would refuse everything for the same reason.</p>{% endif %}
 <div class="lab"><div>
   {% for side, name in (("team", "Ordinary work"), ("thief", "The accountant’s laptop is stolen")) %}<section class="card {{ side }}"><h2>{{ name }}</h2><ul class="rows">
   {% for id, s in scenarios.items() if s[2] == side and (id != "fee" or fee) %}<li><div><b>{{ s[0] }}</b><p>{{ s[1] }}</p></div>
-  <form method="post" action="/demo/run/{{ id }}"><button {% if run.running %}disabled{% endif %}>{{ "Try it" if side == "thief" else "Run" }}</button></form></li>{% endfor %}</ul></section>{% endfor %}
+  <form method="post" action="/demo/run/{{ id }}"><button {% if run.running or not (done or (id == "fee" and ready)) %}disabled{% endif %}>{{ "Try it" if side == "thief" else "Run" }}</button></form></li>{% endfor %}</ul></section>{% endfor %}
   </div>
   {{ ui.screen(run, usage, limits, days_ahead) }}</div>
 <p class="lead">Want to try your own numbers? Make a payment on the <a href="/app/pay">New payment</a> page. If it breaks a rule, the {{ other }} can approve or decline it.</p>

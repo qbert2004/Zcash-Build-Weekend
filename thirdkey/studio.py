@@ -44,7 +44,7 @@ def mount_studio(app, templates, store, who, cookie, infer, pages, demo, private
 
     def consume(request, token):
         role(request, director=True)
-        session = request.cookies[cookie]
+        session = request.cookies[cookie(request)]
         item = previews.get(session)
         if not item or not secrets.compare_digest(item.token.encode(), token.encode()):
             raise HTTPException(409, "Expired preview. Start again.")
@@ -71,7 +71,7 @@ def mount_studio(app, templates, store, who, cookie, infer, pages, demo, private
         except ValueError as exc:
             return page(request, error=str(exc))
         item = Preview(version, secrets.token_urlsafe(), query=query)
-        previews[request.cookies[cookie]] = item
+        previews[request.cookies[cookie(request)]] = item
         return page(request, preview=item, tags=tags, language=language)
 
     @app.post("/policies/manual")
@@ -87,7 +87,7 @@ def mount_studio(app, templates, store, who, cookie, infer, pages, demo, private
         if candidate == active:
             return page(request, error="No changes to review.", manual=True)
         draft = Preview(version, secrets.token_urlsafe(), candidate=candidate)
-        previews[request.cookies[cookie]] = draft
+        previews[request.cookies[cookie(request)]] = draft
         return page(request, draft=draft, manual=True)
 
     @app.post("/policies/preview")
@@ -103,7 +103,7 @@ def mount_studio(app, templates, store, who, cookie, infer, pages, demo, private
         except ValueError as exc:
             return page(request, error=str(exc), instructions=instructions)
         item = Preview(version, secrets.token_urlsafe(), query=query)
-        previews[request.cookies[cookie]] = item
+        previews[request.cookies[cookie(request)]] = item
         return page(request, preview=item, instructions=instructions)
 
     @app.post("/policies/run")
@@ -128,7 +128,7 @@ def mount_studio(app, templates, store, who, cookie, infer, pages, demo, private
             return page(request, error="Policy changed while waiting. Please start again.")
         draft = Preview(item.version, secrets.token_urlsafe(), candidate=candidate, reasons=reasons)
         if candidate is not None:
-            previews[request.cookies[cookie]] = draft
+            previews[request.cookies[cookie(request)]] = draft
         return page(request, notes=notes, draft=draft, audited=item.query.audit, architect=item.query.architect)
 
     @app.post("/policies/remove")
@@ -139,7 +139,7 @@ def mount_studio(app, templates, store, who, cookie, infer, pages, demo, private
             return page(request, error="Review the current policy and resolve any pending request first.")
         candidate = {k: v for k, v in active.items() if k not in RULE_GROUPS[rule]}
         draft = Preview(current, secrets.token_urlsafe(), candidate=candidate)
-        previews[request.cookies[cookie]] = draft
+        previews[request.cookies[cookie(request)]] = draft
         return page(request, draft=draft, removing=rule)
 
     @app.post("/policies/propose")
