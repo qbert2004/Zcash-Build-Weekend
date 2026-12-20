@@ -1,95 +1,88 @@
 {% extends "base.html" %}
-{% block title %}Pay Invoice #{{ invoice.id }} — ZecPay AI{% endblock %}
+{% block title %}Pay {{ invoice.merchant_name }} — ZecPay AI{% endblock %}
+{% block kind %}public{% endblock %}
+{% block nav %}<a href="/invoice/{{ invoice.id }}">For the shop: open the invoice</a>{% endblock %}
 {% block content %}
-<div class="checkout-page">
-    <div class="card checkout-card">
-        <h2>Pay with Zcash</h2>
-        <p class="merchant-label">{{ invoice.merchant_name }} &mdash; Invoice #{{ invoice.id }}</p>
+<div class="pay">
+    <div class="pay-head">
+        <h1>{{ invoice.merchant_name }}</h1>
+        <p class="lead">Invoice {{ invoice.id }}</p>
+        <div class="amount-kzt">{{ "%.2f" | format(invoice.total_kzt|float) }} ₸</div>
+        <div class="amount-zec">{{ "%.8f" | format(invoice.payment_zec|float) }} ZEC</div>
+        {% if invoice.kind == "ai_pack" %}
+        <p class="small">Paid to ZecPay's own wallet, not to the shop</p>
+        {% endif %}
+    </div>
 
+    {% if invoice.status.value != "paid" and not expired %}
+    {% if demo_mode %}
+    <form method="POST" action="/invoice/{{ invoice.id }}/pay" class="slip pay-to">
+        <h2>Demo mode</h2>
+        <p>No Zcash payment is made.</p>
+        <button type="submit" class="btn btn-primary">Simulate payment</button>
+    </form>
+    {% else %}
+    <section class="slip pay-to" aria-labelledby="scan">
+        <h2 id="scan">Scan with a Zcash wallet</h2>
+        <img src="{{ invoice.qr_code }}" alt="QR code with the address, the amount and the invoice number" class="qr-code" width="300" height="300">
+        <a class="btn btn-primary wallet-link" href="{{ invoice.payment_uri }}">Open in a wallet app</a>
+        <div class="form-group">
+            <label for="payment-uri">Or copy the payment link</label>
+            <div class="copy-field">
+                <input type="text" value="{{ invoice.payment_uri }}" readonly id="payment-uri">
+                <button type="button" class="btn" onclick="copyUri()">Copy</button>
+            </div>
+        </div>
+        {% if invoice.kind == "sale" and not invoice.payments %}
+        <details{% if invoice.refund_address %} open{% endif %}>
+            <summary>Where to return money if you pay too much</summary>
+            <form method="POST" action="/invoice/{{ invoice.id }}/refund-address" class="stack-m">
+                <div class="form-group">
+                    <label for="refund-address">Refund address (optional)</label>
+                    <input type="text" id="refund-address" name="address" value="{{ invoice.refund_address or '' }}" placeholder="utest1…" maxlength="600" required aria-describedby="refund-hint">
+                    <p class="hint" id="refund-hint">
+                        {% if invoice.refund_address %}<strong>Saved.</strong>{% endif %}
+                        A shielded address from your own wallet, used only to return money. It cannot be changed after you pay.
+                    </p>
+                </div>
+                <button type="submit" class="btn">{{ "Change" if invoice.refund_address else "Save" }} refund address</button>
+            </form>
+        </details>
+        {% endif %}
+    </section>
+    {% endif %}
+    {% endif %}
+
+    <div class="stack-m">
         {% if invoice.status.value == "paid" %}
-        <div class="alert alert-success">
-            This invoice has been paid. <a href="/receipt/{{ invoice.id }}">View receipt</a>
-        </div>
+        <div class="alert alert-success">This invoice has been paid. <a href="/receipt/{{ invoice.id }}">View receipt</a></div>
         {% else %}
-
-        <div class="checkout-amount">
-            <div class="amount-kzt">{{ "%.2f" | format(invoice.total_kzt|float) }} ₸</div>
-            <div class="amount-zec">{{ "%.8f" | format(invoice.payment_zec|float) }} ZEC</div>
-            {% if invoice.kind == "ai_pack" %}
-            <div class="amount-note">Paid to ZecPay's own wallet, not to the shop</div>
-            {% endif %}
-        </div>
-
         {% if expired %}
-        <div class="alert alert-warning" id="expired-note">
+        <div class="alert" id="expired-note">
             <strong>This invoice has expired.</strong> The price in ZEC was held for {{ ttl_minutes }} minutes.
             Please do not pay to this address: ask the merchant for a new invoice.
         </div>
         {% else %}
-        <div class="alert alert-warning" id="expired-note" hidden>
+        <div class="alert" id="expired-note" hidden>
             <strong>This invoice has expired.</strong> Please do not pay to this address: ask the merchant for a new invoice.
         </div>
-        <p class="qr-hint" id="countdown" data-expires="{{ invoice.expires_at }}">
-            Price held for {{ ttl_minutes }} minutes
-        </p>
         {% endif %}
-
-        {% if not demo_mode and not expired %}
-        <div class="qr-section pay-to">
-            <img src="{{ invoice.qr_code }}" alt="Zcash Payment QR Code" class="qr-code" style="width: 300px; max-width: 100%; height: auto">
-            <p class="qr-hint">Scan with your Zcash wallet</p>
-        </div>
-
-        <div class="payment-link-section pay-to">
-            <label>Payment Link (ZIP-321)</label>
-            <div class="copy-field">
-                <input type="text" value="{{ invoice.payment_uri }}" readonly id="payment-uri">
-                <button class="btn btn-sm" onclick="copyUri()">Copy</button>
-            </div>
-        </div>
+        {% if not demo_mode %}
+        <div class="status" id="payment-status" role="status">Checking for your payment…</div>
+        {% endif %}
+        {% if not expired %}
+        <p class="num" id="countdown" data-expires="{{ invoice.expires_at }}">Price held for {{ ttl_minutes }} minutes</p>
+        {% endif %}
         {% endif %}
 
         {% include "_refund_status.html" %}
-        {% if not demo_mode and not expired and invoice.kind == "sale" and not invoice.payments %}
-        <form method="POST" action="/invoice/{{ invoice.id }}/refund-address" class="pay-to">
-            <div class="form-group">
-                <label for="refund-address">Refund address (optional)</label>
-                <input type="text" id="refund-address" name="address" value="{{ invoice.refund_address or '' }}" placeholder="utest1…" maxlength="600" required>
-                <p class="hint">
-                    {% if invoice.refund_address %}<strong>Saved.</strong>{% endif %}
-                    A shielded address from your own wallet, used only to return money, for example if you pay too much.
-                    It cannot be changed after you pay.
-                </p>
-            </div>
-            <button type="submit" class="btn btn-sm btn-outline">{{ "Change" if invoice.refund_address else "Save" }} refund address</button>
-        </form>
-        {% endif %}
 
-        <div class="line-items-summary">
-            <h3>Items</h3>
+        <div class="lines">
             {% for item in invoice.items %}
-            <div class="checkout-item">
-                <span>{{ item.description }} x{{ item.quantity }}</span>
-                <span>{{ "%.2f" | format((item.unit_price_kzt * item.quantity)|float) }} ₸</span>
-            </div>
+            <div class="line"><span>{% if item.quantity != 1 %}{{ item.quantity }} × {% endif %}{{ item.description }}</span><span>{{ "%.2f" | format((item.unit_price_kzt * item.quantity)|float) }} ₸</span></div>
             {% endfor %}
         </div>
-
-        <div class="privacy-note">
-            <strong>Private Payment:</strong> This is a shielded Zcash transaction. Your payment details
-            are not visible on the public blockchain. Only the merchant can verify payment using their viewing key.
-        </div>
-
-        {% if demo_mode and not expired %}
-        <form method="POST" action="/invoice/{{ invoice.id }}/pay" class="demo-pay pay-to">
-            <p class="demo-label">Demo mode: no Zcash payment is made</p>
-            <button type="submit" class="btn btn-success btn-large">Simulate payment</button>
-        </form>
-        {% elif not demo_mode %}
-        <div class="alert alert-warning" id="payment-status" role="status">Checking for your payment&hellip;</div>
-        {% endif %}
-
-        {% endif %}
+        <p class="small">The payment is shielded: the amount, the addresses and the message are encrypted on the blockchain. The shop sees it with its viewing key.</p>
     </div>
 </div>
 {% endblock %}
@@ -114,13 +107,15 @@ function tick() {
 if (countdown) tick();
 
 async function checkPayment() {
+    let text;
     try {
         const response = await fetch('/api/invoice/{{ invoice.id }}/payment');
         const payment = await response.json();
         if (!response.ok) throw new Error(payment.error);
         if (payment.status === 'paid') { location.href = '/receipt/{{ invoice.id }}'; return; }
         if (payment.status === 'expired') showExpired();
-        statusBox.textContent = {
+        statusBox.dataset.state = payment.status;
+        text = {
             waiting: 'Waiting for your payment…',
             underpaid: `Received ${payment.received} ZEC, which is less than the invoice. Please send the rest to the same address.`,
             confirming: `Payment received in time. Confirmations: ${payment.confirmations} of ${payment.required_confirmations}.`,
@@ -129,18 +124,23 @@ async function checkPayment() {
                 : 'No payment was received before the invoice expired.',
         }[payment.status];
     } catch (error) {
-        statusBox.textContent = `${error.message} Still checking…`;
+        text = `${error.message} Still checking…`;
     }
+    if (statusBox.textContent !== text) statusBox.textContent = text;  // screen readers hear only changes
     setTimeout(checkPayment, 5000);
 }
 if (statusBox) checkPayment();
 
-function copyUri() {
+async function copyUri() {
     const input = document.getElementById('payment-uri');
-    input.select();
-    navigator.clipboard.writeText(input.value);
     const btn = input.nextElementSibling;
-    btn.textContent = 'Copied!';
+    input.select();
+    try {
+        await navigator.clipboard.writeText(input.value);
+        btn.textContent = 'Copied';
+    } catch {
+        btn.textContent = document.execCommand('copy') ? 'Copied' : 'Press Ctrl+C';
+    }
     setTimeout(() => btn.textContent = 'Copy', 2000);
 }
 </script>

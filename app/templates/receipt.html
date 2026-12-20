@@ -1,61 +1,37 @@
 {% extends "base.html" %}
-{% block title %}Receipt — Invoice #{{ invoice.id }} — ZecPay AI{% endblock %}
+{% block title %}Receipt {{ invoice.id }} — ZecPay AI{% endblock %}
+{% block kind %}public{% endblock %}
+{% block nav %}{% endblock %}
 {% block content %}
-<div class="card receipt-card">
-    <div class="receipt-header">
-        <div class="checkmark">&#10003;</div>
-        <h2>Payment Confirmed</h2>
-    </div>
-
-    <div class="receipt-body">
+<div class="receipt stack-m">
+    <section class="slip">
+        <svg class="tick" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="26" fill="currentColor"/><path d="m15 27 8 8 15-17" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h1>Payment confirmed</h1>
         <p class="receipt-text">{{ receipt_text }}</p>
-
-        <div class="receipt-details">
-            <div class="detail-row">
-                <span>Invoice:</span>
-                <span>#{{ invoice.id }}</span>
-            </div>
-            <div class="detail-row">
-                <span>Merchant:</span>
-                <span>{{ invoice.merchant_name }}</span>
-            </div>
-            <div class="detail-row">
-                <span>Amount (KZT):</span>
-                <span>{{ "%.2f" | format(invoice.total_kzt|float) }} ₸</span>
-            </div>
-            <div class="detail-row total">
-                <span>Paid (ZEC):</span>
-                <span>{{ "%.8f" | format(invoice.payment_zec|float) }} ZEC</span>
-            </div>
-            <div class="detail-row">
-                <span>Paid at:</span>
-                <span>{{ invoice.paid_at[:19] if invoice.paid_at else "—" }}</span>
-            </div>
+        <div class="lines">
+            <div class="line"><span>Shop</span><span>{{ invoice.merchant_name }}</span></div>
+            <div class="line"><span>Invoice</span><span>{{ invoice.id }}</span></div>
+            <div class="line"><span>Paid at</span><span>{{ (invoice.paid_at[:16] | replace("T", " ")) ~ " UTC" if invoice.paid_at else "—" }}</span></div>
+            <div class="line sum"><span>Total</span><span>{{ "%.2f" | format(invoice.total_kzt|float) }} ₸</span></div>
+            <div class="line"><span>Invoiced in ZEC</span><strong>{{ "%.8f" | format(invoice.payment_zec|float) }}</strong></div>
         </div>
 
         {% if check.difference > 0 %}
-        <div class="alert alert-warning">You paid {{ check.difference | zec }} ZEC more than the invoice.{% if to_settle > 0 %} Ask the shop to return it.{% endif %}</div>
+        <div class="alert">You paid {{ check.difference | zec }} ZEC more than the invoice.{% if to_settle > 0 %} Ask the shop to return it.{% endif %}</div>
         {% endif %}
         {% include "_refund_status.html" %}
         {% if not check.simulated %}
         {% for payment in check.payments %}
-        <div class="detail-row">
-            <span>Transaction{% if check.payments | length > 1 %} {{ loop.index }} ({{ payment.amount | zec }} ZEC){% endif %}:</span>
-            <code style="overflow-wrap: anywhere">{{ payment.txid }}</code>
+        <div>
+            <p class="small">Transaction{% if check.payments | length > 1 %} {{ loop.index }} ({{ payment.amount | zec }} ZEC){% endif %}</p>
+            <code>{{ payment.txid }}</code>
         </div>
         {% endfor %}
-        <div class="privacy-note">
-            This payment was made using Zcash shielded transactions on testnet.
-            The amount, memo and addresses are encrypted on the blockchain.
-        </div>
+        <p class="small">Paid with a shielded Zcash transaction on testnet. The amount, memo and addresses are encrypted on the blockchain.</p>
         {% else %}
-        <div class="alert alert-warning">Simulated payment. No Zcash transaction was made.</div>
+        <div class="alert">Simulated payment. No Zcash transaction was made.</div>
         {% endif %}
-    </div>
-
-    <div class="actions-row">
-        <a href="/" class="btn btn-primary">Back to Dashboard</a>
-        <a href="/invoice/{{ invoice.id }}" class="btn btn-outline">View Invoice</a>
-    </div>
+    </section>
+    <div class="actions-row"><a href="/invoice/{{ invoice.id }}">For the shop: open the invoice</a></div>
 </div>
 {% endblock %}

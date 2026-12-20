@@ -260,7 +260,7 @@ The customer paid from its own separate wallet, and the shop refunded from its s
   - FastAPI route handlers and templates
   - Zcash utility functions (ZIP-321 URI building, QR generation)
   - Overpay API integration
-  - CSS styling
+  - Page design and CSS, checked against the rules of the open-source [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) skill
   - Test scaffolding
   - README composition
 - **Third-party libraries**: FastAPI, Jinja2, httpx, qrcode, aiosqlite, pydantic (all MIT/BSD licensed).

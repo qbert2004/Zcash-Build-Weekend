@@ -1,23 +1,23 @@
 {# The shop's side of a refund, on the invoice page. #}
-<div id="refund">
-    <h3>Refund</h3>
+<section id="refund" class="stack-m">
+    <h2>Refund</h2>
     {% if wallet_error %}
-    <div class="alert alert-warning"><strong>May be out of date:</strong> {{ wallet_error }}</div>
+    <div class="alert alert-error"><strong>May be out of date:</strong> {{ wallet_error }}</div>
     {% endif %}
     {% if over_refunded %}
-    <div class="alert alert-warning"><strong>Refunded {{ over_refunded | zec }} ZEC more than was received.</strong> Check the transactions below in your wallet: a refund may have been paid twice. A sent payment cannot be taken back, so ask the customer to return it.</div>
+    <div class="alert alert-error"><strong>Refunded {{ over_refunded | zec }} ZEC more than was received.</strong> Check the transactions below in your wallet: a refund may have been paid twice. A sent payment cannot be taken back, so ask the customer to return it.</div>
     {% endif %}
 
     {% if refunds %}
     <div class="table-wrap">
-        <table>
-            <thead><tr><th>Amount (ZEC)</th><th>Status</th><th>Transaction</th></tr></thead>
+        <table class="rows">
+            <thead><tr><th>Amount, ZEC</th><th>Status</th><th>Transaction</th></tr></thead>
             <tbody>
                 {% for refund in refunds %}
                 <tr>
-                    <td>{{ refund.amount_zec | zec }}</td>
-                    <td><span class="badge badge-{{ 'paid' if refund.status == 'confirmed' else 'expired' if refund.status == 'cancelled' else 'pending' }}">{{ {"prepared": "not paid yet", "sent": "sent, confirming", "confirmed": "confirmed by the wallet", "cancelled": "cancelled"}[refund.status] }}</span></td>
-                    <td>{% for txid in refund.txids %}<code style="overflow-wrap: anywhere">{{ txid }}</code> {% endfor %}</td>
+                    <td data-label="Amount, ZEC">{{ refund.amount_zec | zec }}</td>
+                    <td data-label="Status"><span class="badge badge-{{ 'paid' if refund.status == 'confirmed' else 'expired' if refund.status == 'cancelled' else 'pending' }}">{{ {"prepared": "not paid yet", "sent": "sent, confirming", "confirmed": "confirmed by the wallet", "cancelled": "cancelled"}[refund.status] }}</span></td>
+                    <td data-label="Transaction"><span>{% for txid in refund.txids %}<code>{{ txid }}</code> {% else %}none yet{% endfor %}</span></td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -26,43 +26,42 @@
     {% endif %}
 
     {% if unpaid_refund %}
-    <div class="alert alert-warning">
+    <div class="alert">
         <strong>Pay this once, from the shop's own wallet.</strong> This site only watches the wallet and cannot send money.
         The page updates when the wallet shows the payment. If it has not changed yet, look in your wallet first and do not pay again.
     </div>
-    <div class="qr-section">
-        <div class="amount-zec">{{ unpaid_refund.amount_zec | zec }} ZEC</div>
-        <img src="{{ unpaid_request.qr_code }}" alt="Refund payment QR code" class="qr-code" style="width: 300px; max-width: 100%; height: auto">
-    </div>
-    <div class="payment-link-section">
-        <label for="refund-uri">Refund link (ZIP-321)</label>
+    <h3 class="num">{{ unpaid_refund.amount_zec | zec }} ZEC</h3>
+    <img src="{{ unpaid_request.qr_code }}" alt="QR code with the refund address, amount and memo" class="qr-code" width="300" height="300">
+    <div class="form-group">
+        <label for="refund-uri">Refund link</label>
         <div class="copy-field"><input type="text" id="refund-uri" value="{{ unpaid_request.uri }}" readonly onclick="this.select()"></div>
+        <p class="hint" style="overflow-wrap: anywhere">To: {{ unpaid_refund.address }}. Keep the memo: it is how this refund is recognised.</p>
     </div>
-    <p class="small" style="overflow-wrap: anywhere">To: {{ unpaid_refund.address }}. Keep the memo: it is how this refund is recognised.</p>
-    <form method="POST" action="/invoice/{{ invoice.id }}/refund/{{ unpaid_refund.id }}/cancel" class="actions-row">
-        <button type="submit" class="btn btn-sm btn-outline">Cancel this refund</button>
+    <form method="POST" action="/invoice/{{ invoice.id }}/refund/{{ unpaid_refund.id }}/cancel">
+        <button type="submit" class="btn">Cancel this refund</button>
     </form>
     {% elif refund_available > 0 and invoice.refund_address %}
-    <form method="POST" action="/invoice/{{ invoice.id }}/refund">
+    <form method="POST" action="/invoice/{{ invoice.id }}/refund" class="stack-m">
         <div class="form-group">
             <label for="refund-amount">Amount in ZEC (at most {{ refund_available | zec }})</label>
-            <input type="text" inputmode="decimal" id="refund-amount" name="amount" value="{{ refund_suggested | zec }}" required>
-            <p class="hint" style="overflow-wrap: anywhere">To the customer's address: {{ invoice.refund_address }}</p>
+            <input type="text" inputmode="decimal" id="refund-amount" name="amount" value="{{ refund_suggested | zec }}" required aria-describedby="refund-to">
+            <p class="hint" id="refund-to" style="overflow-wrap: anywhere">To the customer's address: {{ invoice.refund_address }}</p>
         </div>
-        <button type="submit" class="btn btn-primary">Prepare refund</button>
+        <div><button type="submit" class="btn btn-primary">Prepare refund</button></div>
     </form>
     {% elif refund_available > 0 %}
-    <form method="POST" action="/invoice/{{ invoice.id }}/refund-address">
+    <p class="lead">The customer left no refund address. To return money, ask for one and enter it here.</p>
+    <form method="POST" action="/invoice/{{ invoice.id }}/refund-address" class="stack-m">
         <input type="hidden" name="page" value="invoice">
         <div class="form-group">
-            <label for="refund-address">The customer left no refund address. Ask for one and enter it here</label>
-            <input type="text" id="refund-address" name="address" placeholder="utest1…" maxlength="600" required>
-            <p class="hint">Check it with the customer: it cannot be changed afterwards.</p>
+            <label for="refund-address">Customer's shielded address</label>
+            <input type="text" id="refund-address" name="address" placeholder="utest1…" maxlength="600" required aria-describedby="refund-check">
+            <p class="hint" id="refund-check">Check it with the customer: it cannot be changed afterwards.</p>
         </div>
-        <button type="submit" class="btn btn-primary">Save address</button>
+        <div><button type="submit" class="btn">Save address</button></div>
     </form>
     {% endif %}
-</div>
+</section>
 {% if refunds_open %}
 <script>setTimeout(() => location.reload(), 10000);</script>
 {% endif %}

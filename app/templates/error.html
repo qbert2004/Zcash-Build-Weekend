@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Error — ZecPay AI{% endblock %}
+{% block title %}Problem — ZecPay AI{% endblock %}
 {% block content %}
-<div class="card error-card">
-    <h2>Error</h2>
-    <p>{{ message }}</p>
-    <a href="/" class="btn">Back to Dashboard</a>
+<div class="stack-m">
+    <h1>That did not work</h1>
+    <div class="alert alert-error" role="alert">{{ message }}</div>
+    <div class="actions-row"><a href="/" class="btn">Back to invoices</a></div>
 </div>
 {% endblock %}

@@ -1,131 +1,102 @@
 {% extends "base.html" %}
-{% block title %}Dashboard — ZecPay AI{% endblock %}
+{% block title %}Invoices — ZecPay AI{% endblock %}
 {% block content %}
-<div class="dashboard">
-    <div class="hero">
-        <h1>Merchant Dashboard</h1>
-        <p>Create AI-powered invoices, accept Zcash payments privately.</p>
-        <a href="/create" class="btn btn-primary btn-large">+ New Invoice</a>
-        <a href="/report" class="btn btn-outline btn-large">Report</a>
-    </div>
-
-    {% if not has_token %}
-    <div class="alert alert-warning">
-        <strong>Setup needed:</strong> Set <code>OVERPAY_TOKEN</code> in your <code>.env</code> file to enable AI features.
-        <a href="https://overpay.com/account/api_keys" target="_blank">Get an API key</a>
-    </div>
-    {% endif %}
-
-    {% if wallet_error %}
-    <div class="alert alert-warning"><strong>Wallet unavailable:</strong> payment statuses below may be out of date. {{ wallet_error }}</div>
-    {% endif %}
-
-    {% if demo_mode %}
-    <div class="alert alert-warning"><strong>Demo mode:</strong> payments are simulated. Nothing is sent or received on Zcash.</div>
-    {% endif %}
-
-    <div class="stats-row">
-        <div class="stat-card">
-            <span class="stat-value">{{ invoices | length }}</span>
-            <span class="stat-label">Total Invoices</span>
+<div class="stack-l">
+    <section class="stack-m">
+        <div>
+            <h1>Invoices</h1>
+            {% if invoices %}
+            <p class="lead">{{ invoices | length }} in total, {{ invoices | selectattr("status", "equalto", "paid") | list | length }} paid, {{ invoices | selectattr("status", "equalto", "pending") | list | length }} waiting for payment</p>
+            {% endif %}
         </div>
-        <div class="stat-card">
-            <span class="stat-value">{{ invoices | selectattr("status", "equalto", "paid") | list | length }}</span>
-            <span class="stat-label">Paid</span>
-        </div>
-        <div class="stat-card">
-            <span class="stat-value">{{ invoices | selectattr("status", "equalto", "pending") | list | length }}</span>
-            <span class="stat-label">Pending</span>
-        </div>
-    </div>
 
-    <h2>AI invoices</h2>
-    <div class="stats-row">
-        <div class="stat-card">
-            <span class="stat-value">{{ account.left }}</span>
-            <span class="stat-label">AI invoices left</span>
+        {% if not has_token %}
+        <div class="alert">
+            <strong>AI is not set up.</strong> Put <code>OVERPAY_TOKEN</code> in the <code>.env</code> file.
+            <a href="https://overpay.com/account/api_keys" target="_blank" rel="noopener">Get an API key</a>
         </div>
-        <div class="stat-card">
-            <span class="stat-value">{{ "%.4f" | format(account.earned_zec|float) }} ZEC</span>
-            <span class="stat-label">Earned by ZecPay</span>
-        </div>
-        <div class="stat-card">
-            <span class="stat-value">${{ "%.4f" | format(account.spent_cents / 100) }}</span>
-            <span class="stat-label">Spent on AI ({{ account.ai_orders }} Overpay orders)</span>
-        </div>
-    </div>
-    <p class="small">
-        Each invoice parsed by AI uses one AI invoice ({{ account.trial }} free to try).
-        More come in packs of {{ pack_invoices }} for {{ pack_price_zec }} ZEC, paid in Zcash to ZecPay's own wallet
-        through this same checkout. ZecPay pays Overpay for the AI from that income.
-        {% if account.used %}Average AI cost so far: ${{ "%.5f" | format(account.spent_cents / 100 / account.used) }} per AI invoice;
-        a pack charges {{ "%.6f" | format((pack_price_zec / pack_invoices)|float) }} ZEC each.{% endif %}
-        <strong>Testnet model:</strong> packs are paid in TAZ, which has no value, so "earned" is not real income yet.
-    </p>
-    {% if packs_on_sale %}
-    <form method="POST" action="/ai-pack/buy" class="actions-row">
-        <button type="submit" class="btn btn-primary">Buy {{ pack_invoices }} AI invoices for {{ pack_price_zec }} ZEC</button>
-    </form>
-    {% endif %}
-    {% if packs %}
-    <div class="table-wrap">
-        <table>
-            <thead><tr><th>Pack invoice #</th><th>Amount (ZEC)</th><th>Status</th><th>Created</th><th></th></tr></thead>
-            <tbody>
-                {% for pack in packs %}
-                <tr>
-                    <td><a href="/invoice/{{ pack.id }}">{{ pack.id }}</a></td>
-                    <td>{{ "%.8f" | format(pack.payment_zec|float) }}</td>
-                    <td><span class="badge badge-{{ pack.status.value }}">{{ pack.status.value }}</span></td>
-                    <td>{{ pack.created_at[:16] }}</td>
-                    <td><a href="/checkout/{{ pack.id }}" class="btn btn-sm btn-outline">Checkout</a></td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% endif %}
+        {% endif %}
+        {% if wallet_error %}
+        <div class="alert alert-error"><strong>Wallet unavailable:</strong> payment statuses below may be out of date. {{ wallet_error }}</div>
+        {% endif %}
+        {% if demo_mode %}
+        <div class="alert"><strong>Demo mode:</strong> payments are simulated. Nothing is sent or received on Zcash.</div>
+        {% endif %}
 
-    {% if invoices %}
-    <h2>Recent Invoices</h2>
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th>Invoice #</th>
-                    <th>Merchant</th>
-                    <th>Amount (KZT)</th>
-                    <th>Amount (ZEC)</th>
-                    <th>Status</th>
-                    <th>Created</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for inv in invoices %}
-                <tr>
-                    <td><a href="/invoice/{{ inv.id }}">{{ inv.id }}</a></td>
-                    <td>{{ inv.merchant_name }}</td>
-                    <td>{{ "%.2f" | format(inv.total_kzt|float) }} ₸</td>
-                    <td>{{ "%.8f" | format(inv.payment_zec|float) }}</td>
-                    <td>
-                        <span class="badge badge-{{ inv.status.value }}">{{ inv.status.value }}</span>
-                        {% if checks[inv.id].to_settle > 0 %}<span class="badge badge-pending" title="Money arrived that does not match the invoice">{{ "late payment" if checks[inv.id].outcome == "late" else checks[inv.id].outcome }}</span>{% endif %}
-                    </td>
-                    <td>{{ inv.created_at[:16] }}</td>
-                    <td>
-                        <a href="/invoice/{{ inv.id }}" class="btn btn-sm">View</a>
-                        <a href="/checkout/{{ inv.id }}" class="btn btn-sm btn-outline">Checkout</a>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% else %}
-    <div class="empty-state">
-        <p>No invoices yet. Create your first one!</p>
-    </div>
-    {% endif %}
+        {% if invoices %}
+        <div class="table-wrap">
+            <table class="rows">
+                <thead>
+                    <tr><th>Invoice</th><th>Shop</th><th class="right">Total, KZT</th><th class="right">To pay, ZEC</th><th>Status</th><th>Created, UTC</th><th><span hidden>Payment page</span></th></tr>
+                </thead>
+                <tbody>
+                    {% for inv in invoices %}
+                    <tr>
+                        <td data-label="Invoice"><a href="/invoice/{{ inv.id }}">{{ inv.id }}</a></td>
+                        <td data-label="Shop"><span>{{ inv.merchant_name }}</span></td>
+                        <td data-label="Total" class="right">{{ "%.2f" | format(inv.total_kzt|float) }} ₸</td>
+                        <td data-label="To pay, ZEC" class="right">{{ "%.8f" | format(inv.payment_zec|float) }}</td>
+                        <td data-label="Status"><span>
+                            <span class="badge badge-{{ inv.status.value }}">{{ inv.status.value }}</span>
+                            {% if checks[inv.id].to_settle > 0 %}<span class="badge badge-problem" title="Money arrived that does not match the invoice">{{ "late payment" if checks[inv.id].outcome == "late" else checks[inv.id].outcome }}</span>{% endif %}
+                        </span></td>
+                        <td data-label="Created, UTC" class="date">{{ inv.created_at[:16] | replace("T", " ") }}</td>
+                        <td class="act right">{% if inv.status.value == "pending" %}<a href="/checkout/{{ inv.id }}" class="btn" aria-label="Payment page of invoice {{ inv.id }}">Payment page</a>{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <h2>No invoices yet</h2>
+            <p>Type what you sold and get a page where the customer can pay.</p>
+            <a href="/create" class="btn btn-primary">Create the first invoice</a>
+        </div>
+        {% endif %}
+    </section>
+
+    <section class="stack-m">
+        <h2>AI that reads your sales</h2>
+        <dl class="facts">
+            <div class="fact"><dt>AI invoices left</dt><dd><span>{{ account.left }}</span></dd></div>
+            <div class="fact"><dt>Earned by ZecPay, ZEC</dt><dd><span>{{ "%.4f" | format(account.earned_zec|float) }}</span></dd></div>
+            <div class="fact"><dt>Spent on {{ account.ai_orders }} Overpay orders</dt><dd><span>${{ "%.4f" | format(account.spent_cents / 100) }}</span></dd></div>
+        </dl>
+        <p class="lead"><strong>Testnet model:</strong> packs are paid in TAZ, which has no value, so “earned” is not real income yet.</p>
+        {% if packs_on_sale %}
+        <form method="POST" action="/ai-pack/buy">
+            <button type="submit" class="btn">Buy {{ pack_invoices }} AI invoices for {{ pack_price_zec }} ZEC</button>
+        </form>
+        {% endif %}
+        <details>
+            <summary>How the AI is paid for</summary>
+            <p class="lead">
+                Each invoice parsed by AI uses one AI invoice ({{ account.trial }} free to try).
+                More come in packs of {{ pack_invoices }} for {{ pack_price_zec }} ZEC, paid in Zcash to ZecPay's own wallet
+                through this same checkout. ZecPay pays Overpay for the AI from that income.
+                {% if account.used %}Average AI cost so far: ${{ "%.5f" | format(account.spent_cents / 100 / account.used) }} per AI invoice;
+                a pack charges {{ "%.6f" | format((pack_price_zec / pack_invoices)|float) }} ZEC each.{% endif %}
+            </p>
+        </details>
+        {% if packs %}
+        <div class="table-wrap">
+            <table class="rows">
+                <thead><tr><th>Pack invoice</th><th class="right">To pay, ZEC</th><th>Status</th><th>Created, UTC</th><th><span hidden>Payment page</span></th></tr></thead>
+                <tbody>
+                    {% for pack in packs %}
+                    <tr>
+                        <td data-label="Pack invoice"><a href="/invoice/{{ pack.id }}">{{ pack.id }}</a></td>
+                        <td data-label="To pay, ZEC" class="right">{{ "%.8f" | format(pack.payment_zec|float) }}</td>
+                        <td data-label="Status"><span class="badge badge-{{ pack.status.value }}">{{ pack.status.value }}</span></td>
+                        <td data-label="Created, UTC" class="date">{{ pack.created_at[:16] | replace("T", " ") }}</td>
+                        <td class="act right">{% if pack.status.value == "pending" %}<a href="/checkout/{{ pack.id }}" class="btn" aria-label="Payment page of pack {{ pack.id }}">Payment page</a>{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </section>
 </div>
 {% endblock %}

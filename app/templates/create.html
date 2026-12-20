@@ -1,64 +1,69 @@
 {% extends "base.html" %}
-{% block title %}Create Invoice — ZecPay AI{% endblock %}
+{% block title %}New invoice — ZecPay AI{% endblock %}
 {% block content %}
-<div class="card">
-    <h2>Create Invoice with AI</h2>
-    <p>Describe the sale in natural language. Our AI will parse it into a structured invoice.</p>
+<div class="stack-m" style="gap: 26px">
+    <div>
+        <h1>What did you sell?</h1>
+        <p class="lead">Write it the way you would say it, in any language. AI turns it into an invoice.</p>
+    </div>
 
-    {% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
+    {% if error %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
 
-    <form method="POST" action="/create" id="invoice-form">
+    <form method="POST" action="/create" id="invoice-form" class="form">
         <div class="form-group">
-            <label for="merchant_name">Merchant Name</label>
-            <input type="text" id="merchant_name" name="merchant_name" maxlength="{{ max_name }}" value="{{ form.merchant_name }}" placeholder="Your business name">
-        </div>
-
-        <div class="form-group">
-            <label for="customer_name">Customer Name (optional)</label>
-            <input type="text" id="customer_name" name="customer_name" maxlength="{{ max_name }}" value="{{ form.customer_name }}" placeholder="Customer name">
-        </div>
-
-        <div class="form-group">
-            <label for="description">Sale Description</label>
-            <textarea id="description" name="description" rows="4" required minlength="3" maxlength="{{ max_description }}"
-                placeholder="Example: 2 cappuccinos at 1200 KZT each and 1 croissant at 800 KZT">{{ form.description }}</textarea>
-            <small class="hint">Describe what was sold, quantities, and prices in KZT. AI will parse it automatically.</small>
+            <label for="description">Sale</label>
+            <textarea id="description" name="description" rows="4" required minlength="3" maxlength="{{ max_description }}" aria-describedby="description-hint"
+                placeholder="2 cappuccinos at 1200 KZT each and 1 croissant at 800 KZT">{{ form.description }}</textarea>
+            <small class="hint" id="description-hint">Say what, how many, and the price in KZT.</small>
+            <div class="examples">
+                <span class="small">Try one:</span>
+                <button type="button" class="example-btn" data-text="2 cappuccinos at 1200 KZT each and 1 croissant at 800 KZT">Café order</button>
+                <button type="button" class="example-btn" data-text="Web design project: landing page 150000 KZT, logo design 80000 KZT, SEO setup 50000 KZT">Freelance</button>
+                <button type="button" class="example-btn" data-text="Monthly office rent for December 2026 - 500000 KZT">Rent</button>
+                <button type="button" class="example-btn" data-text="3 programming textbooks at 5000 KZT each">Textbooks</button>
+            </div>
         </div>
 
         {% if ask_total %}
         <div class="form-group">
             <label for="total_kzt">Total in KZT</label>
-            <input type="text" inputmode="decimal" id="total_kzt" name="total_kzt" maxlength="20" value="{{ form.total_kzt }}" placeholder="1500">
-            <small class="hint">With a total entered, the invoice is created without AI. Leave it empty to try the AI again.</small>
+            <input type="text" inputmode="decimal" id="total_kzt" name="total_kzt" maxlength="20" value="{{ form.total_kzt }}" placeholder="1500" aria-describedby="total-hint">
+            <small class="hint" id="total-hint">With a total entered, the invoice is created without AI. Leave it empty to try the AI again.</small>
         </div>
         {% endif %}
 
-        <div class="examples">
-            <strong>Try these:</strong>
-            <button type="button" class="example-btn" data-text="2 cappuccinos at 1200 KZT each and 1 croissant at 800 KZT">Cafe order</button>
-            <button type="button" class="example-btn" data-text="Web design project: landing page 150000 KZT, logo design 80000 KZT, SEO setup 50000 KZT">Freelance</button>
-            <button type="button" class="example-btn" data-text="Monthly office rent for December 2026 - 500000 KZT">Rent</button>
-            <button type="button" class="example-btn" data-text="3 programming textbooks at 5000 KZT each">Textbooks</button>
+        <div class="pair">
+            <div class="form-group">
+                <label for="merchant_name">Shop name</label>
+                <input type="text" id="merchant_name" name="merchant_name" maxlength="{{ max_name }}" value="{{ form.merchant_name }}" autocomplete="organization">
+            </div>
+            <div class="form-group">
+                <label for="customer_name">Customer (optional)</label>
+                <input type="text" id="customer_name" name="customer_name" maxlength="{{ max_name }}" value="{{ form.customer_name }}" autocomplete="off">
+            </div>
         </div>
 
-        <button type="submit" class="btn btn-primary btn-large" id="submit-btn">
-            {{ "Create Invoice" if ask_total else "Generate Invoice with AI" }}
-        </button>
+        <div class="actions-row">
+            <button type="submit" class="btn btn-primary" id="submit-btn">Create invoice</button>
+            <span class="small" id="submit-note" role="status" style="align-self: center"></span>
+        </div>
     </form>
 </div>
 {% endblock %}
 {% block scripts %}
 <script>
+const description = document.getElementById('description');
 document.querySelectorAll('.example-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-        document.getElementById('description').value = btn.dataset.text;
-    });
+    btn.addEventListener('click', () => { description.value = btn.dataset.text; description.focus(); });
 });
 
-document.getElementById('invoice-form').addEventListener('submit', () => {
-    const btn = document.getElementById('submit-btn');
-    btn.textContent = 'Creating invoice...';
-    btn.disabled = true;
-});
+const submit = document.getElementById('submit-btn');
+function busy(on) {
+    submit.disabled = on;
+    submit.textContent = on ? 'Creating invoice…' : 'Create invoice';
+    document.getElementById('submit-note').textContent = on ? 'This can take up to a minute.' : '';
+}
+document.getElementById('invoice-form').addEventListener('submit', () => busy(true));
+addEventListener('pageshow', () => busy(false));  // the Back button restores the page as it was
 </script>
 {% endblock %}
