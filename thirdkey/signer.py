@@ -1,0 +1,63 @@
+"""Talks to the headless Zafe member that holds the third key share."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+
+from thirdkey.policy import Payment, Proposal
+
+_ID = re.compile(r"[0-9a-f]{32}")
+
+
+class SignerError(Exception):
+    pass
+
+
+class ZafeSigner:
+    def __init__(self, command: list[str], timeout: float = 180):
+        self.command = command
+        self.timeout = timeout
+
+    def _run(self, *args: str) -> str:
+        try:
+            done = subprocess.run(
+                [*self.command, *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=self.timeout,
+                encoding="utf-8", errors="replace",
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise SignerError(f"{args[0]}: {type(e).__name__}") from e
+        if done.returncode:
+            last = (done.stderr.strip() or done.stdout.strip()).splitlines()[-1:]
+            raise SignerError(f"{args[0]}: {last[0] if last else done.returncode}")
+        return done.stdout
+
+    @staticmethod
+    def _checked(proposal_id: str) -> str:
+        if not _ID.fullmatch(proposal_id):
+            raise SignerError("bad proposal id")
+        return proposal_id
+
+    def proposals(self) -> tuple[list[Proposal], list[Proposal]]:
+        """Return (waiting for signatures, already sent to the network)."""
+        rows = json.loads(self._run("proposals", "--json"))
+        def pick(*statuses: str) -> list[Proposal]:
+            return [
+                Proposal(
+                    self._checked(r["id"]), r["author"],
+                    tuple(Payment(p["address"], p["amount_zat"], p["memo"]) for p in r["payments"]),
+                )
+                for r in sorted(rows, key=lambda r: r["created_at"])
+                if r["status"] in statuses
+            ]
+        return pick("Open", "Approved"), pick("Broadcast")
+
+    def sign(self, proposal_id: str) -> None:
+        """Safe to repeat: Zafe returns the existing signature if there is one."""
+        out = self._run("approve", self._checked(proposal_id))
+        if "approved and signed" not in out:
+            raise SignerError("approve: no signature was produced")
+
+    def refuse(self, proposal_id: str) -> None:
+        self._run("reject", self._checked(proposal_id))

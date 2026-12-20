@@ -10,3 +10,6 @@ venv/
 *.sqlite3
 .pytest_cache/
 .mypy_cache/
+demo-data/
+*.sqlite
+.claude/

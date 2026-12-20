@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from app.config import OVERPAY_BASE_URL, OVERPAY_TOKEN, OVERPAY_INFERENCE_LISTING, AI_MODEL
+from app.config import OVERPAY_BASE_URL, OVERPAY_TOKEN, OVERPAY_INFERENCE_LISTING, AI_MODEL, AI_MODELS
 
 
 class OverpayError(Exception):
@@ -52,8 +52,9 @@ async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKE
         if delivered:
             return _parse_delivery(delivered)
 
-        for _ in range(30):
-            await asyncio.sleep(2)
+        _raise_if_rejected(data)
+        for _ in range(60):
+            await asyncio.sleep(1)
             poll = await client.get(
                 f"{OVERPAY_BASE_URL}/orders/{order_id}",
                 headers={"Authorization": f"Bearer {token}"},
@@ -65,8 +66,29 @@ async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKE
             delivered = poll_data.get("delivered_content")
             if delivered:
                 return _parse_delivery(delivered)
+            _raise_if_rejected(poll_data)
 
         raise OverpayError("Inference timed out after 60 seconds")
+
+
+async def infer_with_backup(prompt: str, *, models: tuple[str, ...] = AI_MODELS) -> dict[str, Any]:
+    """Try each model in turn. A rejected order is refunded by Overpay."""
+    failure = OverpayError("No AI model is configured")
+    for model in models:
+        try:
+            result = await infer(prompt, model=model)
+            if not result.get("error"):
+                return result
+            failure = OverpayError(f"{model} returned an error")
+        except (OverpayError, httpx.HTTPError) as e:
+            failure = OverpayError(f"{model}: {e or type(e).__name__}")
+    raise failure
+
+
+def _raise_if_rejected(order: dict[str, Any]) -> None:
+    if order.get("fulfillment_status") == "rejected":
+        reason = (order.get("rejection") or {}).get("reason_code", "rejected")
+        raise OverpayError(f"Order rejected: {reason}")
 
 
 def _parse_delivery(delivered: Any) -> dict[str, Any]:
