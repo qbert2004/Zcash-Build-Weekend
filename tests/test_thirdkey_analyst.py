@@ -4,6 +4,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.signin import sign_in
 from thirdkey.analyst import REPORTS_PER_DAY, build_prompt, count, parse, report
 from thirdkey.policy import DAY, Limits, Payment, Proposal
 from thirdkey.service import Service
@@ -126,7 +127,7 @@ def test_reports_are_capped(store):
     store.decide(Proposal("a" * 32, "x", (Payment(EVIL, 5),)))
     assert not service.analysis_due()
     c = TestClient(create_app(store, service, CODES))
-    c.post("/login", data={"code": CODES["director"]})
+    sign_in(c, "director", CODES["director"])
     assert c.post("/analysis").status_code == 400 and ai.calls == 0
 
 
@@ -135,7 +136,7 @@ def test_page_shows_the_report_as_plain_text(store):
     ai = says({"level": "high", "title": "<script>x</script>", "why": "Rushed", "payments": [1], "next": "Call the supplier"})
     with TestClient(create_app(store, Service(store, Signer(), None, ai), CODES)) as c:
         assert c.post("/analysis", follow_redirects=False).headers["location"] == "/login" and ai.calls == 0
-        c.post("/login", data={"code": CODES["director"]})
+        sign_in(c, "director", CODES["director"])
         assert "No report yet" in c.get("/app/analysis").text
         c.post("/analysis", headers={"referer": "http://testserver/app/analysis"})
         for _ in range(50):
@@ -149,13 +150,13 @@ def test_page_shows_the_report_as_plain_text(store):
 def test_page_is_honest_without_ai(store):
     store.decide(Proposal("a" * 32, "x", (Payment(EVIL, 5),)))
     c = TestClient(create_app(store, Service(store, Signer(), None), CODES))
-    c.post("/login", data={"code": CODES["director"]})
+    sign_in(c, "director", CODES["director"])
     page = c.get("/app/analysis").text
     assert "AI is switched off" in page and "1 attempt to pay an address that nobody approved" in page
     assert c.post("/analysis").status_code == 400
     store.save_report("director", {"error": "OverpayError"})
     c = TestClient(create_app(store, Service(store, Signer(), None, says()), CODES))
-    c.post("/login", data={"code": CODES["director"]})
+    sign_in(c, "director", CODES["director"])
     assert "The AI service did not answer" in c.get("/app/analysis").text
 
 
@@ -164,7 +165,7 @@ def test_second_press_is_not_an_error_and_not_a_second_report(store):
     ai = says()
     service = Service(store, Signer(), None, ai)
     c = TestClient(create_app(store, service, CODES))
-    c.post("/login", data={"code": CODES["director"]})
+    sign_in(c, "director", CODES["director"])
     service.analysing = True
     page = c.post("/analysis", headers={"referer": "http://testserver/app/analysis"})
     assert page.status_code == 200 and 'role="alert"' not in page.text and "Reading the payments" in page.text

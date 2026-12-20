@@ -5,7 +5,7 @@
 {% set ready = shop and shop.active_from <= now and (not fee or (pay and pay.active_from <= now)) %}
 {% if not ready or (fee and paid_until <= now) %}<section class="card setup"><h2>First, set up the vault</h2><ol>
   {% for item, address, label in ((shop, demo.shop, "Print shop"), (pay, fee.address if fee else "", "ThirdKey fee")) if address %}
-  <li class="{{ 'done' if item }}"><span>{% if item %}{{ label }} is approved{% elif address in asked %}{{ label }}: the other person must confirm. Switch person on the left.{% else %}Approve {{ label }} as a recipient{% endif %}</span>
+  <li class="{{ 'done' if item }}"><span>{% if item %}{{ label }} is approved{% elif address in asked %}{{ label }}: the {{ other }} must confirm{{ ". Switch person on the left." if me not in has_password else " below." if requests|rejectattr('asked_by', 'equalto', me)|list else "." }}{% else %}Approve {{ label }} as a recipient{% endif %}</span>
   {% if not item and address not in asked %}<form method="post" action="/recipients"><input type="hidden" name="address" value="{{ address }}"><input type="hidden" name="label" value="{{ label }}"><button>Ask to approve</button></form>{% endif %}</li>{% endfor %}
   <li class="{{ 'done' if ready }}"><span>{% if ready %}The waiting period is over{% else %}New recipients wait {{ cooldown_hours }} hours. Move the demo clock to skip it.{% endif %}</span>
   {% if not ready and shop and (pay or not fee) %}<form method="post" action="/demo/clock"><button>Skip 24 hours</button></form>{% endif %}</li>
@@ -17,4 +17,4 @@
   <form method="post" action="/demo/run/{{ id }}"><button {% if run.running %}disabled{% endif %}>{{ "Try it" if side == "thief" else "Run" }}</button></form></li>{% endfor %}</ul></section>{% endfor %}
   </div>
   {{ ui.screen(run, usage, limits, days_ahead) }}</div>
-<p class="lead">Want to try your own numbers? Make a payment on the <a href="/app/pay">New payment</a> page, then switch person and approve or decline it.</p>
+<p class="lead">Want to try your own numbers? Make a payment on the <a href="/app/pay">New payment</a> page. If it breaks a rule, the {{ other }} can approve or decline it.</p>

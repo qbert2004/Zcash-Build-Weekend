@@ -5,6 +5,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.signin import sign_in
 from thirdkey.demo import Demo
 from thirdkey.letters import LETTERS_PER_DAY, inspect, judge, parse, samples
 from thirdkey.masking import aliases, mask
@@ -141,7 +142,7 @@ def site(store, answer=None, private=()):
 
 def enter(app, who):
     c = TestClient(app)
-    c.post("/login", data={"code": CODES[who]})
+    sign_in(c, who, CODES[who])
     return c
 
 

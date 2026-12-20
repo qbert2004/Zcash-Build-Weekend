@@ -26,7 +26,7 @@ from thirdkey.masking import MAX_TEXT
 from thirdkey.policy import zec
 from thirdkey.service import Service
 from thirdkey.signer import SignerError
-from thirdkey.store import PEOPLE, NotAllowed, Store
+from thirdkey.store import MIN_PASSWORD, PEOPLE, NotAllowed, Store
 
 log = logging.getLogger(__name__)
 HERE = Path(__file__).resolve().parent
@@ -64,6 +64,8 @@ def sentence(event: str, data: dict) -> str:
                     f"{'thing' if data.get('findings') == 1 else 'things'}",
         "letter_checked": f"{by} checked a letter: {LEVELS.get(data.get('level'), '')}",
         "letter_read": f"AI read the letter: {LEVELS.get(data.get('level'), '')}",
+        "password_created": f"{by} created a password",
+        "signed_in": f"{by} signed in",
         "clock_moved": f"Demo clock moved by {data.get('hours', 0)} hours",
     }.get(event, event)
 
@@ -204,11 +206,16 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
     def current(request: Request) -> str:
         """The panel page a form was sent from, or the one named in a link like /login?rules."""
         came = urlsplit(request.headers.get("referer", ""))
-        page = came.query if came.path == "/login" else came.path.removeprefix("/app/")
+        page = came.query if came.path in ("/login", "/start") else came.path.removeprefix("/app/")
         return page if page in pages else "overview"
 
     def back(request: Request) -> RedirectResponse:
         return RedirectResponse(f"/app/{current(request)}", 303)
+
+    def second_tab(request: Request) -> str:
+        """One browser keeps one sign-in per host name, and this computer has two names."""
+        host = {"127.0.0.1": "localhost", "localhost": "127.0.0.1"}.get(request.url.hostname or "")
+        return f"http://{host}:{request.url.port or 80}/app/pay" if host else ""
 
     def show(request: Request, page: str, error: str = "", status: int = 200) -> HTMLResponse:
         part = request.headers.get("x-part") == "1"
@@ -242,6 +249,8 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
             "known": {r["address"]: r for r in data["recipients"]},
             "asked": {r["address"] for r in data["requests"]}, "filter": request.query_params.get("show", ""),
             "log": [{**e, "text": sentence(e["event"], e["data"])} for e in store.audit()] if page == "log" else [],
+            "other": {"director": "accountant", "accountant": "director"}.get(who(request), ""),
+            "has_password": [p for p in PEOPLE if store.has_password(p)], "second_tab": second_tab(request),
             "demo": demo, "scenarios": SCENARIOS, "run": replay(demo, data["decisions"]) if demo else None,
             "open": waiting, "letter": service.letters.get(who(request)), "samples": ready,
             "draft": ready.get(request.query_params.get("example", ""), ("", ""))[1],
@@ -257,8 +266,14 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
             return show(request, current(request), str(e), 400)
         return RedirectResponse(f"/app/{to}", 303) if to else back(request)
 
-    def sign_in(role: str, response: RedirectResponse) -> RedirectResponse:
-        now = time.monotonic()
+    def door(request: Request, error: str = "", person: str = "", new: bool = False, status: int = 200) -> HTMLResponse:
+        return templates.TemplateResponse(request, "login.html", {
+            "error": error, "demo": demo, "new": new, "person": person, "people": PEOPLE, "shortest": MIN_PASSWORD,
+            "has_password": [p for p in PEOPLE if store.has_password(p)]}, status_code=status)
+
+    def sign_in(request: Request, role: str) -> RedirectResponse:
+        sessions.pop(request.cookies.get(COOKIE, ""), None)
+        response, now = back(request), time.monotonic()
         for old in [t for t, (_, until) in sessions.items() if until <= now]:
             del sessions[old]
         token = secrets.token_urlsafe(32)
@@ -273,18 +288,44 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
 
     @app.get("/login", response_class=HTMLResponse)
     def login_page(request: Request):
-        return templates.TemplateResponse(request, "login.html", {"error": "", "demo": demo})
+        return door(request)
 
     @app.post("/login")
-    async def login(request: Request, code: str = Form(...)):
+    async def login(request: Request, person: str = Form(""), password: str = Form("")):
+        if person in PEOPLE and not store.has_password(person):
+            return door(request, f"The {person} has no password yet. Create it first.", person, new=True, status=403)
         async with guess:  # one guess at a time, so sending many at once does not help
-            role = next((r for r, c in codes.items() if hmac.compare_digest(c.encode(), code.encode())), None)
-            if not role:
+            ok = person in PEOPLE and await asyncio.to_thread(store.sign_in, person, password)
+            if not ok:
                 await asyncio.sleep(1)
-        if not role:
-            return templates.TemplateResponse(
-                request, "login.html", {"error": "This code is not valid.", "demo": demo}, status_code=403)
-        return sign_in(role, back(request))
+        return sign_in(request, person) if ok else door(request, "Wrong person or password.", person, status=403)
+
+    @app.get("/start", response_class=HTMLResponse)
+    def start_page(request: Request):
+        return door(request, new=True)
+
+    @app.post("/start")
+    async def start(request: Request, person: str = Form(""), password: str = Form(""), again: str = Form(""),
+                    code: str = Form("")):
+        """The first visit. The code from the settings works only until the person has a password."""
+        if person not in PEOPLE:
+            return door(request, "Choose who you are.", new=True, status=400)
+        if not demo:
+            async with guess:
+                ok = hmac.compare_digest(codes[person].encode(), code.encode())
+                if not ok:
+                    await asyncio.sleep(1)
+            if not ok:
+                return door(request, "This first code is not valid.", person, new=True, status=403)
+        if password != again:
+            return door(request, "The two passwords are not the same.", person, new=True, status=400)
+        try:
+            await asyncio.to_thread(store.create_password, person, password)
+        except NotAllowed as e:
+            return door(request, str(e), person, new=not store.has_password(person), status=400)
+        for old in [t for t, (role, _) in sessions.items() if role == person]:
+            del sessions[old]  # whoever was in without a password is out
+        return sign_in(request, person)
 
     @app.post("/logout")
     def logout(request: Request):
@@ -392,11 +433,10 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
 
         @app.post("/demo/enter/{role}")
         def enter(request: Request, role: str):
-            """Demo vaults hold test money only, so a role needs no code here."""
-            if role not in PEOPLE:
+            """Demo vaults hold test money only, so a person without a password can be played by anyone."""
+            if role not in PEOPLE or store.has_password(role):
                 return RedirectResponse("/login", 303)
-            sessions.pop(request.cookies.get(COOKIE, ""), None)
-            return sign_in(role, back(request))
+            return sign_in(request, role)
 
         @app.post("/demo/run/{scenario}")
         def run(request: Request, scenario: str):
@@ -417,6 +457,8 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
                     raise NotAllowed("Check the address and the amount")
                 if problem := demo.wrong_network(address.strip()):
                     raise NotAllowed(problem)
+                if live["balance"] and zat > live["balance"]["total_zat"]:
+                    raise NotAllowed(f"The vault has only {zec(live['balance']['total_zat'])}")
                 started(demo.create(me, address.strip(), zat, memo))
             return act(request, change, to="pay")
 

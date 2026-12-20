@@ -5,6 +5,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.signin import sign_in
 from thirdkey.demo import Demo
 from thirdkey.policy import DAY, Fee, Limits, Payment, Proposal
 from thirdkey.service import Service
@@ -42,7 +43,7 @@ def test_demo_pages_exist_only_in_demo_mode(tmp_path, lab):
     plain = TestClient(create_app(store, Service(store, None, None), CODES))
     assert plain.post("/demo/enter/director").status_code == 404
     assert plain.post("/demo/clock").status_code == 404
-    plain.post("/login", data={"code": CODES["director"]})
+    sign_in(plain, "director", CODES["director"])
     assert "Attack lab" not in plain.get("/app/overview").text
     _, _, client, _ = lab
     client.post("/demo/enter/director")
@@ -233,3 +234,60 @@ def test_signed_but_never_sent_payment_can_be_cancelled_by_its_author(lab):
     client.post(f"/demo/payments/{PID}/decline")
     finish(demo)
     assert (script.parent / "scenario.py.args").read_text().split() == ["cancel", "director", PID]
+
+
+def test_password_closes_the_one_click_entrance(lab):
+    store, demo, guest, _ = lab
+    guest.post("/demo/enter/director")
+    assert 'action="/demo/enter/accountant"' in guest.get("/app/overview").text, "one viewer can play both"
+    director = TestClient(guest.app)
+    sign_in(director, "director")
+    assert guest.get("/app/overview", follow_redirects=False).headers["location"] == "/login"
+    assert guest.post("/demo/enter/director").url.path == "/login"
+    assert "/demo/enter/" not in director.get("/app/overview").text
+    page = guest.get("/login").text
+    assert "Try as the accountant" in page and "Try as the director" not in page
+
+
+def test_second_person_gets_the_approve_button_and_the_first_one_learns_why_not(lab):
+    store, demo, _, _ = lab
+    store.confirm(store.ask("recipient", "director", SHOP, "Print shop"), "accountant")
+    demo.members = {"director": "d", "accountant": "c"}
+
+    class Vault:
+        network = {}
+    app = create_app(store, Service(store, Vault(), None), CODES, demo=demo)
+    director, accountant = TestClient(app), TestClient(app)
+    sign_in(director, "director"), sign_in(accountant, "accountant")
+    assert "ThirdKey waits for its fee" in director.get("/app/pay").text
+    store.credit_fees([Proposal("f" * 32, "d", (Payment(FEE, 5),))])
+    assert "so the accountant does not have to confirm" in director.get("/app/pay").text
+    store.decide(Proposal(PID, "d", (Payment(SHOP, 101),)))
+    Vault.network[PID] = {"status": "Open", "signatures": 1, "txid": None, "block": None, "author": "d",
+                          "approved": ["d"], "declined": []}
+    assert "Director is waiting for you" in accountant.get("/app/rules").text
+    assert f'/demo/payments/{PID}/approve' in accountant.get("/app/pay").text
+    assert f'/demo/payments/{PID}/approve' not in director.get("/app/pay").text
+
+
+def test_payment_larger_than_the_vault_is_explained(lab):
+    store, demo, _, _ = lab
+
+    class Vault:
+        network = {}
+
+        def balance(self):
+            return {"total_zat": 300_000_000, "height": 9}
+
+        def proposals(self):
+            return [], []
+
+        def refill(self):
+            pass
+    with TestClient(create_app(store, Service(store, Vault(), None), CODES, 0.01, demo)) as client:
+        client.post("/demo/enter/director")
+        end = time.monotonic() + 10
+        while "3 ZEC" not in client.get("/app/overview").text and time.monotonic() < end:
+            time.sleep(0.02)
+        page = client.post("/demo/pay", data={"address": SHOP, "amount": "500"})
+    assert "The vault has only 3 ZEC" in page.text and not demo.title

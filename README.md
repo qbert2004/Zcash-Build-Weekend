@@ -134,7 +134,7 @@ Needs Python 3.12 and, for the live parts, Linux or WSL with Rust and
 
 ```bash
 pip install -r requirements.txt pytest
-pytest                              # unit tests, no network, expect "267 passed"
+pytest                              # unit tests, no network, expect "272 passed"
 cp .env.example .env                # add OVERPAY_TOKEN
 ```
 
@@ -164,9 +164,13 @@ same computer. The keys, signatures and shielded transactions are real. **Skip 2
 ThirdKey's own clock so you do not have to wait for the cooling-off period, and the move is written to the
 activity log.
 
-In a demo vault you choose a person without a code, so one viewer can play both. With any other settings the
-sign-in codes are required and the new payment page, the attack lab, the clock and the one-click sign-in do not
-exist.
+Each person creates an own password on the first visit. In a demo vault you can also look around without one, so one
+viewer can play both people. After a person creates a password, only the password opens that account. One browser keeps
+one sign-in per host name, so to work as two people at once open `http://127.0.0.1:8010` for one and
+`http://localhost:8010` for the other.
+
+With any other settings the first visit needs a code from the settings file, and the new payment page, the attack lab,
+the clock and the entrance without a password do not exist.
 
 `DEMO_AI` chooses what AI does in the demo: `reports` (default) reads letters and writes reports while payments go by
 the coded rules, `on` also checks every payment, `off` sends nothing to Overpay. The panel says when AI does not check
@@ -229,7 +233,10 @@ ThirdKey used it for the checks under [Run it](#run-it). For most of that day Ov
 - A payment cannot be swapped after approval. Zafe keeps it under its hash and rejects a second payment with the
   same id.
 - The website accepts orders only from its own pages, cannot be framed, runs no foreign scripts, and lets people
-  guess a sign-in code once per second in total.
+  guess a password once per second in total.
+- Director and accountant have separate passwords, stored as salted scrypt hashes. The first code from the settings
+  stops working when its owner creates a password, so the person who runs the server does not know the passwords.
+  Creating a password ends older sessions of that person, and it is written to the activity log with every sign-in.
 - Names with hidden characters and names already used for another address are rejected, so the second person
   sees what they approve.
 - AI checks are capped at 30 per 24 hours by default, and reports at 20 and letters at 30, so a thief cannot run up the bill.
@@ -257,7 +264,8 @@ ThirdKey used it for the checks under [Run it](#run-it). For most of that day Ov
 - A refused payment holds its notes until the author cancels it, the director refuses it too, or it expires
   (7 days by default). A stolen account can use this to tie up funds, but not to take them.
 - Someone with full access to the ThirdKey machine can rewrite the whole audit log.
-- The panel has two fixed codes, no accounts, and listens on this computer only.
+- The panel has exactly two accounts, no second factor, and listens on this computer only. There is no page to change
+  or reset a password yet: the person who runs the server deletes its row from the `passwords` table.
 
 ## Business model
 

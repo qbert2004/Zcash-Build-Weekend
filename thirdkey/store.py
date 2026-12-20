@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import secrets
 import sqlite3
 import time
 import unicodedata
@@ -15,6 +17,7 @@ from thirdkey.policy import DAY, WEEK, Fee, Limits, Proposal, Usage, violations,
 
 PEOPLE = ("director", "accountant")
 MAX_OPEN_REQUESTS = 20
+MIN_PASSWORD = 10
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS recipients(
@@ -37,6 +40,8 @@ CREATE TABLE IF NOT EXISTS reports(
 CREATE TABLE IF NOT EXISTS letters(
     id INTEGER PRIMARY KEY, at REAL NOT NULL, checked_by TEXT NOT NULL, level TEXT NOT NULL,
     signs TEXT NOT NULL, strangers TEXT NOT NULL, ai INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS passwords(
+    person TEXT PRIMARY KEY, salt BLOB NOT NULL, hash BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(
     seq INTEGER PRIMARY KEY, at REAL NOT NULL, event TEXT NOT NULL,
@@ -50,6 +55,11 @@ class NotAllowed(Exception):
 
 def _digest(prev: str, at: float, event: str, data: str) -> str:
     return hashlib.sha256(json.dumps([prev, at, event, data]).encode()).hexdigest()
+
+
+def _scrypt(password: str, salt: bytes) -> bytes:
+    """Slow on purpose, so a stolen database does not give the passwords away."""
+    return hashlib.scrypt(unicodedata.normalize("NFKC", password).encode(), salt=salt, n=2**14, r=8, p=1)
 
 
 def _plain(label: str) -> str:
@@ -292,6 +302,32 @@ class Store:
     def _person(who: str) -> None:
         if who not in PEOPLE:
             raise NotAllowed(f"{who} is not a key holder")
+
+    def has_password(self, who: str) -> bool:
+        with self._db() as db:
+            return bool(db.execute("SELECT 1 FROM passwords WHERE person=?", (who,)).fetchone())
+
+    def create_password(self, who: str, password: str) -> None:
+        """Once for each person. The other person sees it in the log, so nobody can quietly take the place."""
+        self._person(who)
+        if len(password) < MIN_PASSWORD:
+            raise NotAllowed(f"The password needs at least {MIN_PASSWORD} characters")
+        salt = secrets.token_bytes(16)
+        hashed = _scrypt(password, salt)
+        with self._write() as db:
+            if db.execute("SELECT 1 FROM passwords WHERE person=?", (who,)).fetchone():
+                raise NotAllowed(f"The {who} already has a password. Sign in with it")
+            db.execute("INSERT INTO passwords VALUES(?,?,?)", (who, salt, hashed))
+            self._log(db, "password_created", {"by": who}, self.now())
+
+    def sign_in(self, who: str, password: str) -> bool:
+        with self._db() as db:
+            row = db.execute("SELECT * FROM passwords WHERE person=?", (who,)).fetchone()
+        if not row or not hmac.compare_digest(_scrypt(password, row["salt"]), row["hash"]):
+            return False
+        with self._write() as db:
+            self._log(db, "signed_in", {"by": who}, self.now())
+        return True
 
     def freeze(self, who: str) -> None:
         self._person(who)

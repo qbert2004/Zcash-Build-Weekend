@@ -1,15 +1,23 @@
-{% extends "layout.html" %}{% block title %}Sign in · ThirdKey{% endblock %}{% block kind %}public door{% endblock %}
+{% extends "layout.html" %}{% block title %}{{ "Create a password" if new else "Sign in" }} · ThirdKey{% endblock %}{% block kind %}public door{% endblock %}
 {% block body %}
 <main class="login">
   <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="32" height="32">ThirdKey</a>
-  <h1>Whose key do you hold?</h1>
+  <h1>{{ "Create your password" if new else "Sign in" }}</h1>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-  {% if demo %}<p>This is a demo vault with test money, so no code is needed. You can switch person at any time.</p>
-  <div class="roles">{% for role in ("director", "accountant") %}<form method="post" action="/demo/enter/{{ role }}"><button class="role"><svg fill="currentColor" aria-hidden="true"><use href="#key"/></svg>{{ role|capitalize }}</button></form>{% endfor %}</div>
-  {% else %}<form method="post" action="/login">
-    <label for="code">Your key holder code</label>
-    <input id="code" name="code" type="password" autocomplete="current-password" required autofocus>
-    <button>Sign in</button>
-  </form>{% endif %}
+  <form method="post" action="{{ '/start' if new else '/login' }}">
+    <fieldset class="who"><legend>Whose key do you hold?</legend>
+    {% for role in people %}<label><input type="radio" name="person" value="{{ role }}" required{% if role == person %} checked{% endif %}><svg fill="currentColor" aria-hidden="true"><use href="#key"/></svg>{{ role|capitalize }}</label>{% endfor %}</fieldset>
+    {% if new and not demo %}<label for="code">First code, from the person who set up ThirdKey</label>
+    <input id="code" name="code" type="password" autocomplete="one-time-code" required>{% endif %}
+    <label for="password">Password{{ ", at least " ~ shortest ~ " characters" if new }}</label>
+    <input id="password" name="password" type="password" autocomplete="{{ 'new-password' if new else 'current-password' }}"{% if new %} minlength="{{ shortest }}"{% endif %} required>
+    {% if new %}<label for="again">The same password again</label>
+    <input id="again" name="again" type="password" autocomplete="new-password" required>{% endif %}
+    <button>{{ "Create and sign in" if new else "Sign in" }}</button>
+  </form>
+  {% if new %}<p><a href="/login">I already have a password</a></p>
+  {% elif has_password|length < people|length %}<p>First time here? <a href="/start">Create your password</a></p>{% endif %}
+  {% if demo and not new and has_password|length < people|length %}<div class="try"><p>This is a demo vault with test money. You can also look around without a password:</p>
+  <div class="roles">{% for role in people if role not in has_password %}<form method="post" action="/demo/enter/{{ role }}"><button class="role">Try as the {{ role }}</button></form>{% endfor %}</div></div>{% endif %}
 </main>
 {% endblock %}
