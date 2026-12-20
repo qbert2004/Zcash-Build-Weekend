@@ -12,7 +12,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
-from app.config import OVERPAY_BASE_URL, OVERPAY_TOKEN, OVERPAY_INFERENCE_LISTING, AI_MODEL
+from app.config import OVERPAY_BASE_URL, OVERPAY_TOKEN, OVERPAY_INFERENCE_LISTING, AI_MODEL, AI_MODELS
 
 
 class OverpayError(Exception):
@@ -62,8 +62,9 @@ async def _infer(prompt: str, model: str, token: str) -> dict[str, Any]:
         if delivered:
             return await _delivered(delivered)
 
-        for _ in range(30):
-            await asyncio.sleep(2)
+        _raise_if_rejected(order)
+        for _ in range(60):
+            await asyncio.sleep(1)
             poll = await client.get(
                 f"{OVERPAY_BASE_URL}/orders/{order_id}",
                 headers={"Authorization": f"Bearer {token}"},
@@ -71,14 +72,33 @@ async def _infer(prompt: str, model: str, token: str) -> dict[str, Any]:
             if poll.status_code != 200:
                 continue
             data = _order(poll.json())
-            if data.get("fulfillment_status") == "rejected":
-                reason = (data.get("rejection") or {}).get("message", "no reason given")
-                raise OverpayError(f"Overpay rejected the order: {reason}")
+            _raise_if_rejected(data)
             delivered = data.get("delivered_content")
             if delivered:
                 return await _delivered(delivered)
 
         raise OverpayError("Inference timed out after 60 seconds")
+
+
+async def infer_with_backup(prompt: str, *, models: tuple[str, ...] = AI_MODELS) -> dict[str, Any]:
+    """Try each model in turn. Overpay does not charge for a rejected order."""
+    failure = OverpayError("No AI model is configured")
+    for model in models:
+        try:
+            result = await infer(prompt, model=model)
+            if not result.get("error"):
+                return result
+            failure = OverpayError(f"{model} returned an error")
+        except OverpayError as e:
+            failure = OverpayError(f"{model}: {e}")
+    raise failure
+
+
+def _raise_if_rejected(order: dict[str, Any]) -> None:
+    if order.get("fulfillment_status") == "rejected":
+        rejection = order.get("rejection") or {}
+        reason = ": ".join(filter(None, (rejection.get("reason_code"), rejection.get("message"))))
+        raise OverpayError(f"Overpay rejected the order: {reason or 'no reason given'}")
 
 
 async def _delivered(delivered: Any) -> dict[str, Any]:

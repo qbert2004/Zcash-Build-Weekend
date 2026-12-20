@@ -1,0 +1,23 @@
+:root{--ink:#16211d;--soft:#5b6a64;--line:#d5ddd9;--paper:#f4f7f5;--card:#fff;--yes:#17694a;--no:#a3281f;--gold:#f4b728;font:16px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--paper)}
+*{box-sizing:border-box}body{margin:0 auto;max-width:960px;padding:24px 20px 64px}
+header,.state,.requests li{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+h1{font-size:22px;margin:0}h2{font-size:17px;margin:0 0 10px}p{margin:0}section{margin-top:32px}
+small,.note,time,header span{color:var(--soft);font-size:14px}
+.state{padding:20px 24px;border-radius:10px;background:var(--yes);color:#fff;margin-top:20px}.state.frozen{background:var(--no)}
+.state h2{font-size:30px;line-height:1.2;margin:0}.state strong{display:block}
+button{font:inherit;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--gold);color:#16211d;cursor:pointer;min-height:44px}
+button:focus-visible,input:focus-visible{outline:3px solid #2b6cb0;outline-offset:2px}
+.stop{background:#fff;color:var(--no)}.quiet{background:none;border:1px solid var(--line);font-weight:400}
+.meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px}.meters div{display:grid}
+.meters b{font-size:24px;font-variant-numeric:tabular-nums}progress{width:100%;height:8px;margin-top:8px;accent-color:var(--yes)}
+ul,ol{list-style:none;margin:0;padding:0}li{border-top:1px solid var(--line);padding:14px 0}
+.decisions li{display:grid;grid-template-columns:92px 1fr auto;gap:16px}
+.stamp{font-weight:700}.signed .stamp{color:var(--yes)}.refused .stamp{color:var(--no)}
+.decisions div,.requests div{min-width:0;overflow-wrap:anywhere}.refused .why{color:var(--no)}
+.recipients li{display:grid;grid-template-columns:1fr auto auto;gap:16px;align-items:baseline}
+code{font:13px/1.4 Consolas,monospace;overflow-wrap:anywhere;display:block}
+label{display:block;font-weight:600;margin-top:14px}input{font:inherit;width:100%;padding:10px 12px;border:1px solid #8b9a94;border-radius:8px;background:#fff;margin:4px 0 14px}
+.error{background:#fbe9e7;color:var(--no);padding:12px 16px;border-radius:8px;margin-top:16px}
+.login{max-width:380px;margin:12vh auto 0}.login h1{font-size:34px}
+@media(max-width:600px){.decisions li,.recipients li{grid-template-columns:1fr;gap:4px}}
+.fee code{margin:6px 0 12px}

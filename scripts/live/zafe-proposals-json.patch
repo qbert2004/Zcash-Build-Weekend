@@ -1,0 +1,84 @@
+diff --git a/crates/zafe-cli/src/main.rs b/crates/zafe-cli/src/main.rs
+index 6e34df6..82c3e12 100644
+--- a/crates/zafe-cli/src/main.rs
++++ b/crates/zafe-cli/src/main.rs
+@@ -87,7 +87,10 @@ enum Command {
+         passphrase: String,
+     },
+     RestoreRelay,
+-    Proposals,
++    Proposals {
++        #[arg(long)]
++        json: bool,
++    },
+     Name {
+         name: String,
+     },
+@@ -402,7 +405,7 @@ async fn main() -> Result<()> {
+             .await?;
+             println!("{out:?}");
+         }
+-        Command::Proposals => {
++        Command::Proposals { json } => {
+             let material = home.material()?;
+             let me = home.identity()?;
+             let (mut chain, mut state) = node::load_state(&relay, &me, &material).await?;
+@@ -411,6 +414,29 @@ async fn main() -> Result<()> {
+             if let Some(s) = node::move_progress(&relay, &me, &material, &mut rng).await? {
+                 print_move(&s);
+             }
++            if json {
++                let rows: Vec<_> = state
++                    .proposals
++                    .values()
++                    .map(|p| {
++                        serde_json::json!({
++                            "id": hex::encode(p.id),
++                            "status": format!("{:?}", p.status),
++                            "author": hex::encode(p.author),
++                            "created_at": p.created_at,
++                            "payments": p.payments.iter().map(|x| serde_json::json!({
++                                "address": x.address,
++                                "amount_zat": x.amount_zat,
++                                "memo": String::from_utf8_lossy(&x.memo).trim_end_matches('\0'),
++                            })).collect::<Vec<_>>(),
++                            "approvals": p.approvals.keys().map(hex::encode).collect::<Vec<_>>(),
++                            "rejections": p.rejections.keys().map(hex::encode).collect::<Vec<_>>(),
++                        })
++                    })
++                    .collect();
++                println!("{}", serde_json::to_string(&rows)?);
++                return Ok(());
++            }
+             for p in state.proposals.values() {
+                 let total: u64 = p.payments.iter().map(|x| x.amount_zat).sum();
+                 println!(
+diff --git a/crates/zafe-core/examples/attacker_address.rs b/crates/zafe-core/examples/attacker_address.rs
+new file mode 100644
+index 0000000..50d14b0
+--- /dev/null
++++ b/crates/zafe-core/examples/attacker_address.rs
+@@ -0,0 +1,23 @@
++use orchard::keys::{FullViewingKey, Scope, SpendingKey};
++use zafe_core::keys::{VaultKeys, VaultSecret};
++use zcash_keys::address::UnifiedAddress;
++use zcash_protocol::{consensus::BlockHeight, local_consensus::LocalNetwork};
++
++// A test address that is not in the vault. The argument picks which one.
++fn main() {
++    let seed: u8 = std::env::args().nth(1).map_or(42, |a| a.parse().unwrap());
++    let ak: [u8; 32] = FullViewingKey::from(&SpendingKey::from_bytes([seed; 32]).unwrap()).to_bytes()
++        [..32]
++        .try_into()
++        .unwrap();
++    let keys = VaultKeys::derive(&VaultSecret::from_bytes([2; 32]), &ak).unwrap();
++    let address = keys.fvk().address_at(0u32, Scope::External);
++    let ua = UnifiedAddress::from_receivers(Some(address), None, None, None, None).unwrap();
++    let regtest = LocalNetwork::new(&[(
++        zcash_protocol::consensus::NetworkUpgrade::Nu6_3,
++        BlockHeight::from_u32(1),
++    )])
++    .unwrap();
++    println!("ua={}", ua.encode(&regtest));
++    println!("ufvk={}", keys.ufvk().unwrap().encode(&regtest).unwrap());
++}

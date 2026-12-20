@@ -1,0 +1,57 @@
+"""Settings from the environment. Amounts are written in ZEC."""
+
+from __future__ import annotations
+
+import os
+import shlex
+from decimal import Decimal
+
+from thirdkey.policy import Fee, Limits
+
+
+def _zat(name: str, default: str) -> int:
+    return int(Decimal(os.getenv(name, default)) * 100_000_000)
+
+
+def limits() -> Limits:
+    return Limits(
+        per_payment_zat=_zat("THIRDKEY_PER_PAYMENT", "1"),
+        daily_zat=_zat("THIRDKEY_DAILY", "1.5"),
+        weekly_zat=_zat("THIRDKEY_WEEKLY", "5"),
+        payee_daily_zat=_zat("THIRDKEY_PAYEE_DAILY", "1.5"),
+        payments_per_day=int(os.getenv("THIRDKEY_PAYMENTS_PER_DAY", "10")),
+    )
+
+
+def fee() -> Fee | None:
+    """No address means a self-hosted key without a fee."""
+    address = os.getenv("THIRDKEY_FEE_ADDRESS", "").strip()
+    if not address:
+        return None
+    found = Fee(address, _zat("THIRDKEY_FEE", "0.05"), int(os.getenv("THIRDKEY_FEE_DAYS", "30")))
+    if found.zat <= 0 or found.days <= 0:
+        raise SystemExit("THIRDKEY_FEE and THIRDKEY_FEE_DAYS must be above zero")
+    return found
+
+
+def codes() -> dict[str, str]:
+    found = {who: os.getenv(f"THIRDKEY_{who.upper()}_CODE", "") for who in ("director", "accountant")}
+    if any(len(c) < 12 for c in found.values()) or found["director"] == found["accountant"]:
+        raise SystemExit(
+            "Set THIRDKEY_DIRECTOR_CODE and THIRDKEY_ACCOUNTANT_CODE: "
+            "two different codes, 12 characters or longer")
+    return found
+
+
+def zafe_command() -> list[str]:
+    command = os.getenv("THIRDKEY_ZAFE", "")
+    if not command:
+        raise SystemExit("Set THIRDKEY_ZAFE to the command that runs the bot's Zafe member")
+    return shlex.split(command)
+
+
+# Only the exact word "off" turns the AI review off.
+AI_ON = os.getenv("THIRDKEY_AI", "on").strip().lower() != "off"
+DB_PATH = os.getenv("THIRDKEY_DB", "thirdkey.sqlite")
+COOLDOWN_SECONDS = float(os.getenv("THIRDKEY_COOLDOWN_HOURS", "24")) * 3600
+POLL_SECONDS = float(os.getenv("THIRDKEY_POLL_SECONDS", "5"))

@@ -1,0 +1,20 @@
+{% extends "layout.html" %}{% block body %}
+<header>
+  <h1>ThirdKey</h1>
+  <form method="post" action="/logout"><span>Signed in as {{ me }}</span> <button class="quiet">Sign out</button></form>
+</header>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<main>
+  <div id="board">{% include "board.html" %}</div>
+  <section class="add">
+    <h2>Add a recipient</h2>
+    <form method="post" action="/recipients">
+      <label for="label">Name</label><input id="label" name="label" maxlength="60" required>
+      <label for="address">Zcash address</label><input id="address" name="address" spellcheck="false" autocomplete="off" required>
+      <button>Ask for confirmation</button>
+    </form>
+    <p class="note">The other key holder must confirm. After that the waiting period starts.</p>
+  </section>
+</main>
+<script src="/static/panel.js"></script>
+{% endblock %}

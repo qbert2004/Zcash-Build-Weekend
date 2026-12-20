@@ -11,6 +11,7 @@ OVERPAY_BASE_URL: str = "https://overpay.com/api/v1"
 OVERPAY_INFERENCE_LISTING: str = "7d695e95-6c9c-5a26-a685-57fec7f8bfad"
 
 AI_MODEL: str = os.getenv("AI_MODEL", "deepseek/deepseek-v4.1-flash")
+AI_MODELS: tuple[str, ...] = (AI_MODEL, "openai/gpt-5-mini", "~z-ai/glm-flash-latest")
 
 
 # zecd wallet server. The prototype refuses to run on anything but testnet.
