@@ -21,7 +21,7 @@ from fastapi.templating import Jinja2Templates
 _APP_DIR = Path(__file__).resolve().parent
 
 from app import database as db
-from app import overpay_client, payments, report, zecd_client
+from app import overpay_client, payments, refunds, report, zecd_client
 from app.ai_service import AiUnavailable, InvoiceParseError, generate_receipt_text, parse_invoice_description
 from app.config import (
     AI_PACK_INVOICES, AI_PACK_PRICE_ZEC, AI_TRIAL_INVOICES, DEMO_MODE, INVOICE_TTL_MINUTES,
@@ -44,6 +44,7 @@ async def _watch_payments() -> None:
         await asyncio.sleep(PAYMENT_POLL_SECONDS)
         try:
             await payments.refresh_all()
+            await refunds.refresh()
         except zecd_client.WalletError as error:
             print(f"Wallet error: {error}")
 
@@ -109,9 +110,10 @@ def _render(request: Request, name: str, context: dict | None = None, status_cod
 
 
 async def _refresh_or_explain() -> str | None:
-    """Ask the wallet about every invoice. If it is down, return the warning to show instead."""
+    """Ask the wallet about every invoice and refund. If it is down, return the warning to show."""
     try:
         await payments.refresh_all()
+        await refunds.refresh()
     except zecd_client.WalletError as error:
         print(f"Wallet error: {error}")
         return _wallet_message(error)
@@ -124,7 +126,7 @@ async def index(request: Request):
     invoices = await db.list_invoices()
     return _render(request, "index.html", {
         "invoices": invoices,
-        "checks": {invoice.id: payments.reconcile(invoice) for invoice in invoices},
+        "checks": {row.invoice.id: row for row in report.make_rows(invoices, await db.list_refunds())},
         "has_token": bool(OVERPAY_TOKEN),
         "wallet_error": wallet_error,
         "account": await db.ai_account(AI_TRIAL_INVOICES),
@@ -327,11 +329,56 @@ async def view_invoice(request: Request, invoice_id: str):
     invoice = await db.get_invoice(invoice_id)
     if not invoice:
         return _render(request, "error.html", {"message": "Invoice not found"}, status_code=404)
+    wallet_error = None
+    made = await db.list_refunds(invoice_id)
+    if any(refund.status in ("prepared", "sent") for refund in made):
+        wallet_error = await _refresh_or_explain()
+        invoice, made = await db.get_invoice(invoice_id), await db.list_refunds(invoice_id)
+    unpaid = next((refund for refund in made if refund.status == "prepared"), None)
     return _render(request, "invoice.html", {
         "invoice": invoice,
         "expired": _is_expired(invoice),
         "check": payments.reconcile(invoice),
+        "refunds": made,
+        "refunds_open": any(refund.status in ("prepared", "sent") for refund in made),
+        "unpaid_refund": unpaid,
+        "unpaid_request": refunds.payment_request(unpaid) if unpaid else None,
+        "refund_available": refunds.available(invoice, made),
+        "refund_suggested": refunds.suggested(invoice, made),
+        "refunded_too_much": refunds.total(made, "sent", "confirmed") > refunds.confirmed_money(invoice),
+        "wallet_error": wallet_error,
     })
+
+
+@app.exception_handler(refunds.RefundError)
+async def refund_refused(request: Request, error: refunds.RefundError):
+    return _render(request, "error.html", {"message": str(error)}, status_code=400)
+
+
+@app.post("/invoice/{invoice_id}/refund-address")
+async def set_refund_address(request: Request, invoice_id: str, address: str = Form(""), page: str = Form("checkout")):
+    invoice = await db.get_invoice(invoice_id)
+    if DEMO_MODE or not invoice:
+        return _render(request, "error.html", {"message": "Invoice not found"}, status_code=404)
+    await refunds.set_address(invoice, address)
+    return RedirectResponse(url=f"/{'invoice' if page == 'invoice' else 'checkout'}/{invoice_id}", status_code=303)
+
+
+@app.post("/invoice/{invoice_id}/refund")
+async def prepare_refund(request: Request, invoice_id: str, amount: str = Form("")):
+    """Prepare a payment link. The shop pays it from its own wallet: this site cannot spend."""
+    if not await db.get_invoice(invoice_id):
+        return _render(request, "error.html", {"message": "Invoice not found"}, status_code=404)
+    await payments.refresh_all()
+    await refunds.refresh()
+    await refunds.prepare(await db.get_invoice(invoice_id), amount)
+    return RedirectResponse(url=f"/invoice/{invoice_id}#refund", status_code=303)
+
+
+@app.post("/invoice/{invoice_id}/refund/{refund_id}/cancel")
+async def cancel_refund(invoice_id: str, refund_id: str):
+    await refunds.cancel(invoice_id, refund_id)
+    return RedirectResponse(url=f"/invoice/{invoice_id}#refund", status_code=303)
 
 
 @app.get("/checkout/{invoice_id}", response_class=HTMLResponse)
@@ -343,6 +390,7 @@ async def checkout(request: Request, invoice_id: str):
         "invoice": invoice,
         "expired": _is_expired(invoice),
         "ttl_minutes": INVOICE_TTL_MINUTES,
+        "refunds": await db.list_refunds(invoice_id),
     })
 
 
@@ -376,6 +424,7 @@ async def receipt(request: Request, invoice_id: str):
         "invoice": invoice,
         "receipt_text": receipt_text,
         "check": payments.reconcile(invoice),
+        "refunds": await db.list_refunds(invoice_id),
     })
 
 

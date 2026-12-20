@@ -49,6 +49,22 @@
         </div>
         {% endif %}
 
+        {% include "_refund_status.html" %}
+        {% if not demo_mode and not expired and invoice.kind == "sale" and not invoice.payments %}
+        <form method="POST" action="/invoice/{{ invoice.id }}/refund-address" class="pay-to">
+            <div class="form-group">
+                <label for="refund-address">Refund address (optional)</label>
+                <input type="text" id="refund-address" name="address" value="{{ invoice.refund_address or '' }}" placeholder="utest1…" maxlength="600" required>
+                <p class="hint">
+                    {% if invoice.refund_address %}<strong>Saved.</strong>{% endif %}
+                    A shielded address from your own wallet, used only to return money, for example if you pay too much.
+                    It cannot be changed after you pay.
+                </p>
+            </div>
+            <button type="submit" class="btn btn-sm btn-outline">{{ "Change" if invoice.refund_address else "Save" }} refund address</button>
+        </form>
+        {% endif %}
+
         <div class="line-items-summary">
             <h3>Items</h3>
             {% for item in invoice.items %}

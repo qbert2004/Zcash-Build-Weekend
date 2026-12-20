@@ -36,6 +36,7 @@
         {% if check.difference > 0 %}
         <div class="alert alert-warning">You paid {{ check.difference | zec }} ZEC more than the invoice. Ask the shop to return it.</div>
         {% endif %}
+        {% include "_refund_status.html" %}
         {% if not check.simulated %}
         {% for payment in check.payments %}
         <div class="detail-row">

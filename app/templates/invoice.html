@@ -53,6 +53,10 @@
     </div>
     {% endif %}
 
+    {% if not demo_mode and (refunds or refund_available > 0) %}
+    {% include "_refund.html" %}
+    {% endif %}
+
     <h3>Line Items</h3>
     <table>
         <thead>

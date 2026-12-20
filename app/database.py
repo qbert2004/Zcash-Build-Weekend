@@ -10,7 +10,7 @@ from decimal import Decimal
 import aiosqlite
 
 from app.config import DATABASE_PATH, INVOICE_TTL_MINUTES, ZEC_MIN_CONFIRMATIONS
-from app.models import InvoiceData, InvoiceStatus, LineItem, ReceivedPayment
+from app.models import InvoiceData, InvoiceStatus, LineItem, ReceivedPayment, Refund
 
 _CREATE_TABLE = """
 CREATE TABLE IF NOT EXISTS invoices (
@@ -61,7 +61,20 @@ _NEW_COLUMNS = {
     "receipt_text": "TEXT",
     "received_zec": "TEXT NOT NULL DEFAULT '0'",
     "payments_json": "TEXT NOT NULL DEFAULT '[]'",
+    "refund_address": "TEXT",
 }
+
+_CREATE_REFUNDS = """
+CREATE TABLE IF NOT EXISTS refunds (
+    id TEXT PRIMARY KEY,
+    invoice_id TEXT NOT NULL,
+    address TEXT NOT NULL,
+    amount_zec TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    txids TEXT NOT NULL DEFAULT ''
+)
+"""
 
 # Invoices paid before single payments were stored: keep what is known. The wallet replaces this
 # with the exact payments when it is next asked. For old expired invoices late_zec may also hold
@@ -100,6 +113,7 @@ async def init_db() -> None:
         await db.execute(_CREATE_TABLE)
         await db.execute(_CREATE_SIGHTINGS)
         await db.execute(_CREATE_AI_SPEND)
+        await db.execute(_CREATE_REFUNDS)
         columns = {row[1] for row in await db.execute_fetchall("PRAGMA table_info(invoices)")}
         for name, definition in _NEW_COLUMNS.items():
             if name not in columns:
@@ -216,6 +230,63 @@ async def save_receipt_text(invoice_id: str, text: str) -> None:
         await db.commit()
 
 
+async def set_refund_address(invoice_id: str, address: str, payments_seen: int) -> bool:
+    """False if a payment arrived since the caller looked."""
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        cursor = await db.execute(
+            "UPDATE invoices SET refund_address = ? WHERE id = ? AND json_array_length(payments_json) = ?",
+            (address, invoice_id, payments_seen),
+        )
+        await db.commit()
+        return cursor.rowcount == 1
+
+
+async def add_refund(refund: Refund, limit: Decimal) -> bool:
+    """Save a refund unless all refunds of the invoice together would exceed the limit.
+    The check and the insert share one transaction, so two clicks cannot refund money twice."""
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        rows = await db.execute_fetchall(
+            "SELECT amount_zec FROM refunds WHERE invoice_id = ? AND status != 'cancelled'", (refund.invoice_id,)
+        )
+        if sum((Decimal(amount) for (amount,) in rows), refund.amount_zec) > limit:
+            return False
+        await db.execute(
+            "INSERT INTO refunds (id, invoice_id, address, amount_zec, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (refund.id, refund.invoice_id, refund.address, str(refund.amount_zec), refund.status, refund.created_at),
+        )
+        await db.commit()
+        return True
+
+
+async def list_refunds(invoice_id: str | None = None) -> list[Refund]:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        rows = await db.execute_fetchall(
+            "SELECT * FROM refunds WHERE ? IS NULL OR invoice_id = ? ORDER BY created_at", (invoice_id, invoice_id)
+        )
+        return [Refund(**{**dict(row), "txids": row["txids"].split()}) for row in rows]
+
+
+async def update_refund(refund: Refund) -> None:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        await db.execute(
+            "UPDATE refunds SET amount_zec = ?, status = ?, txids = ? WHERE id = ?",
+            (str(refund.amount_zec), refund.status, " ".join(refund.txids), refund.id),
+        )
+        await db.commit()
+
+
+async def cancel_refund(invoice_id: str, refund_id: str) -> bool:
+    async with aiosqlite.connect(DATABASE_PATH) as db:
+        cursor = await db.execute(
+            "UPDATE refunds SET status = 'cancelled' WHERE id = ? AND invoice_id = ? AND status = 'prepared'",
+            (refund_id, invoice_id),
+        )
+        await db.commit()
+        return cursor.rowcount == 1
+
+
 async def record_ai_spend(cents: float) -> None:
     async with aiosqlite.connect(DATABASE_PATH) as db:
         await db.execute(
@@ -281,6 +352,7 @@ def _row_to_invoice(row) -> InvoiceData:
         received_zec=Decimal(row["received_zec"]),
         late_zec=Decimal(row["late_zec"]),
         payments=json.loads(row["payments_json"]),
+        refund_address=row["refund_address"],
         ai_cost_cents=row["ai_cost_cents"] or 0,
         kind=row["kind"],
         ai_used=bool(row["ai_used"]),

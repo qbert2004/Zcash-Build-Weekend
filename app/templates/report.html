@@ -19,11 +19,15 @@
     <div class="stats-row">
         <div class="stat-card">
             <span class="stat-value">{{ "%.2f" | format(report.sales_kzt) }} ₸</span>
-            <span class="stat-label">{{ report.sales | length }} paid sale(s)</span>
+            <span class="stat-label">{{ report.sales | length }} paid sale(s){% if report.net_kzt != report.sales_kzt %}; {{ "%.2f" | format(report.net_kzt) }} ₸ after refunds{% endif %}</span>
         </div>
         <div class="stat-card">
             <span class="stat-value">{{ report.sales_zec | zec }}</span>
             <span class="stat-label">ZEC for those sales</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-value">{{ report.refunded | zec }}</span>
+            <span class="stat-label">ZEC refunded</span>
         </div>
         <div class="stat-card">
             <span class="stat-value">{{ report.problems | length }}</span>
@@ -40,7 +44,7 @@
             <thead>
                 <tr>
                     <th>Paid or created (UTC+5)</th><th>Invoice #</th><th>Result</th><th>Total (KZT)</th>
-                    <th>Due (ZEC)</th><th>In time</th><th>Late</th><th>Difference</th><th>To settle</th><th>Transactions</th>
+                    <th>Due (ZEC)</th><th>In time</th><th>Late</th><th>Difference</th><th>Refunded</th><th>To settle</th><th>Transactions</th>
                 </tr>
             </thead>
             <tbody>
@@ -57,6 +61,7 @@
                     <td>{{ row.check.received | zec }}</td>
                     <td>{{ row.check.late | zec }}</td>
                     <td>{{ row.check.difference | zec }}</td>
+                    <td>{{ row.refunded | zec }}</td>
                     <td>{{ row.to_settle | zec }}</td>
                     <td>{% for txid in row.check.txids %}<code title="{{ txid }}">{{ txid[:10] }}…</code> {% endfor %}</td>
                 </tr>

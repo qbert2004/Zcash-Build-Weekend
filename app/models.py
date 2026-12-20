@@ -31,6 +31,17 @@ class ReceivedPayment(BaseModel):
     late: bool = False  # first seen after the invoice expired
 
 
+class Refund(BaseModel):
+    """Money the shop returns from its own wallet. `amount_zec` becomes what was really sent."""
+    id: str
+    invoice_id: str
+    address: str
+    amount_zec: Decimal
+    status: str = "prepared"  # prepared | sent | confirmed | cancelled
+    created_at: str
+    txids: list[str] = []
+
+
 class CreateInvoiceRequest(BaseModel):
     merchant_name: str = "My Store"
     description: str = Field(..., min_length=3, max_length=2000)
@@ -57,6 +68,7 @@ class InvoiceData(BaseModel):
     received_zec: Decimal = Decimal("0")  # seen before the invoice expired
     late_zec: Decimal = Decimal("0")  # seen after it expired, never counted as payment
     payments: list[ReceivedPayment] = []  # every payment behind those two amounts
+    refund_address: Optional[str] = None  # given by the customer before paying
     txid: Optional[str] = None  # None on a paid invoice means the payment was simulated
     ai_cost_cents: float = 0.0
     kind: str = "sale"  # sale: paid to the merchant | ai_pack: paid to ZecPay for AI invoices

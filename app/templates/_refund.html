@@ -1,0 +1,68 @@
+{# The shop's side of a refund, on the invoice page. #}
+<div id="refund">
+    <h3>Refund</h3>
+    {% if wallet_error %}
+    <div class="alert alert-warning"><strong>May be out of date:</strong> {{ wallet_error }}</div>
+    {% endif %}
+    {% if refunded_too_much %}
+    <div class="alert alert-warning"><strong>Refunded more than was received.</strong> Check your wallet: a refund may have been paid twice.</div>
+    {% endif %}
+
+    {% if refunds %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Amount (ZEC)</th><th>Status</th><th>Transaction</th></tr></thead>
+            <tbody>
+                {% for refund in refunds %}
+                <tr>
+                    <td>{{ refund.amount_zec | zec }}</td>
+                    <td><span class="badge badge-{{ 'paid' if refund.status == 'confirmed' else 'expired' if refund.status == 'cancelled' else 'pending' }}">{{ {"prepared": "not paid yet", "sent": "sent, confirming", "confirmed": "confirmed by the wallet", "cancelled": "cancelled"}[refund.status] }}</span></td>
+                    <td>{% for txid in refund.txids %}<code style="overflow-wrap: anywhere">{{ txid }}</code> {% endfor %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
+    {% if unpaid_refund %}
+    <div class="alert alert-warning">
+        <strong>Pay this once, from the shop's own wallet.</strong> This site only watches the wallet and cannot send money.
+        The page updates when the wallet shows the payment.
+    </div>
+    <div class="qr-section">
+        <div class="amount-zec">{{ unpaid_refund.amount_zec | zec }} ZEC</div>
+        <img src="{{ unpaid_request.qr_code }}" alt="Refund payment QR code" class="qr-code">
+    </div>
+    <div class="payment-link-section">
+        <label for="refund-uri">Refund link (ZIP-321)</label>
+        <div class="copy-field"><input type="text" id="refund-uri" value="{{ unpaid_request.uri }}" readonly onclick="this.select()"></div>
+    </div>
+    <p class="small" style="overflow-wrap: anywhere">To: {{ unpaid_refund.address }}. Keep the memo: it is how this refund is recognised.</p>
+    <form method="POST" action="/invoice/{{ invoice.id }}/refund/{{ unpaid_refund.id }}/cancel" class="actions-row">
+        <button type="submit" class="btn btn-sm btn-outline">Cancel this refund</button>
+    </form>
+    {% elif refund_available > 0 and invoice.refund_address %}
+    <form method="POST" action="/invoice/{{ invoice.id }}/refund">
+        <div class="form-group">
+            <label for="refund-amount">Amount in ZEC (at most {{ refund_available | zec }})</label>
+            <input type="text" inputmode="decimal" id="refund-amount" name="amount" value="{{ refund_suggested | zec }}" required>
+            <p class="hint" style="overflow-wrap: anywhere">To the customer's address: {{ invoice.refund_address }}</p>
+        </div>
+        <button type="submit" class="btn btn-primary">Prepare refund</button>
+    </form>
+    {% elif refund_available > 0 %}
+    <form method="POST" action="/invoice/{{ invoice.id }}/refund-address">
+        <input type="hidden" name="page" value="invoice">
+        <div class="form-group">
+            <label for="refund-address">The customer left no refund address. Ask for one and enter it here</label>
+            <input type="text" id="refund-address" name="address" placeholder="utest1…" maxlength="600" required>
+            <p class="hint">Check it with the customer: it cannot be changed afterwards.</p>
+        </div>
+        <button type="submit" class="btn btn-primary">Save address</button>
+    </form>
+    {% endif %}
+</div>
+{% if refunds_open %}
+<script>setTimeout(() => location.reload(), 10000);</script>
+{% endif %}

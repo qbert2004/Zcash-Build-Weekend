@@ -13,8 +13,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from app import database as db
-from app import payments
-from app.models import InvoiceData
+from app import payments, refunds
+from app.models import InvoiceData, Refund
 from app.payments import ZERO, Reconciliation
 
 KAZAKHSTAN = timezone(timedelta(hours=5))
@@ -25,6 +25,11 @@ PERIODS = {"today": "Today", "7": "7 days", "30": "30 days", "all": "All time"}
 class Row:
     invoice: InvoiceData
     check: Reconciliation
+    refunded: Decimal = ZERO  # sent back by the shop, seen by its wallet
+
+    @property
+    def outcome(self) -> str:
+        return self.check.outcome
 
     @property
     def at(self) -> datetime:
@@ -38,7 +43,23 @@ class Row:
 
     @property
     def to_settle(self) -> Decimal:
-        return self.check.to_settle
+        return max(ZERO, self.check.to_settle - self.refunded)
+
+    @property
+    def net_kzt(self) -> Decimal:
+        """The sale without what was refunded from it. Returning extra money does not reduce it."""
+        returned = max(ZERO, self.refunded - self.check.to_settle)
+        kept = max(ZERO, 1 - returned / self.check.due)
+        return (self.invoice.total_kzt * kept).quantize(Decimal("0.01"))
+
+
+def make_rows(invoices: list[InvoiceData], made: list[Refund]) -> list[Row]:
+    by_invoice: dict[str, list[Refund]] = {}
+    for refund in made:
+        by_invoice.setdefault(refund.invoice_id, []).append(refund)
+    return [Row(invoice, payments.reconcile(invoice),
+                refunds.total(by_invoice.get(invoice.id, []), "sent", "confirmed"))
+            for invoice in invoices]
 
 
 @dataclass(frozen=True)
@@ -64,6 +85,14 @@ class Report:
         return sum((row.invoice.total_kzt for row in self.sales), ZERO)
 
     @property
+    def net_kzt(self) -> Decimal:
+        return sum((row.net_kzt for row in self.sales), ZERO)
+
+    @property
+    def refunded(self) -> Decimal:
+        return sum((row.refunded for row in self.rows), ZERO)
+
+    @property
     def sales_zec(self) -> Decimal:
         return sum((row.check.due for row in self.sales), ZERO)
 
@@ -83,8 +112,7 @@ def period_start(period: str) -> datetime | None:
 async def build(period: str) -> Report:
     """Uses what is already recorded. AI packs are ZecPay's income, not the shop's sales."""
     start = period_start(period)
-    every = [Row(invoice, payments.reconcile(invoice))
-             for invoice in await db.all_invoices() if invoice.kind == "sale"]
+    every = make_rows([i for i in await db.all_invoices() if i.kind == "sale"], await db.list_refunds())
     rows = [row for row in every if start is None or row.at >= start]
     rows.sort(key=lambda row: row.at, reverse=True)
     rows.sort(key=lambda row: row.to_settle <= 0)  # problems first, newest on top of each part
@@ -105,7 +133,7 @@ def to_csv(report: Report, excel: bool = False) -> str:
     out = io.StringIO()
     writer = csv.writer(out, delimiter=";" if excel else ",")
     writer.writerow(["date_utc+5", "invoice", "merchant", "items", "result", "simulated", "total_kzt", "kzt_per_zec",
-                     "due_zec", "received_in_time_zec", "received_late_zec", "difference_zec", "to_settle_zec",
+                     "due_zec", "received_in_time_zec", "received_late_zec", "difference_zec", "refunded_zec", "to_settle_zec",
                      "transactions"])
     for row in report.rows:
         invoice, check = row.invoice, row.check
@@ -115,6 +143,6 @@ def to_csv(report: Report, excel: bool = False) -> str:
             check.outcome, "yes" if check.simulated else "no",
             number(invoice.total_kzt, 2), number(invoice.zec_kzt_rate, 2),
             number(check.due), number(check.received), number(check.late), number(check.difference),
-            number(row.to_settle), " ".join(check.txids),
+            number(row.refunded), number(row.to_settle), " ".join(check.txids),
         ])
     return "\ufeff" + out.getvalue()

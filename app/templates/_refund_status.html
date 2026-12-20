@@ -1,0 +1,8 @@
+{# What the customer sees about refunds of this invoice. #}
+{% for refund in refunds if refund.status != "cancelled" %}
+<div class="alert alert-success">
+    <strong>Refund of {{ refund.amount_zec | zec }} ZEC:</strong>
+    {{ {"prepared": "the shop is preparing it.", "sent": "sent, waiting for confirmations.", "confirmed": "sent and confirmed."}[refund.status] }}
+    {% for txid in refund.txids %}<br><code style="overflow-wrap: anywhere">{{ txid }}</code>{% endfor %}
+</div>
+{% endfor %}
