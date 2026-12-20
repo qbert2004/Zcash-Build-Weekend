@@ -3,6 +3,7 @@
 <main class="login">
   <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="32" height="32">ThirdKey</a>
   <h1>{{ "Create your password" if new else "Sign in" }}</h1>
+  <p>The vault has three keys. Director and accountant hold one each, ThirdKey holds the third.</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="{{ '/start' if new else '/login' }}">
     <fieldset class="who"><legend>Whose key do you hold?</legend>

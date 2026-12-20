@@ -1,5 +1,5 @@
-{% macro payment(d) %}{% set over = d.verdict == "refused" and d.outcome and d.outcome[0] == "paid" %}<li class="{{ "overruled" if over else d.verdict }}">
-  <span class="stamp">{{ "Paid" if over else {"signed": "Signed", "refused": "Refused", "reserved": "Signing"}[d.verdict] }}</span>
+{% macro payment(d) %}{% set paid = d.outcome and d.outcome[0] == "paid" %}{% set over = d.verdict == "refused" and paid %}{% set open = d.verdict == "refused" and d.outcome and d.outcome[1].startswith("Waiting") %}<li class="{{ "overruled" if over else d.verdict }}{{ " open" if open }}">
+  <span class="stamp">{{ "Paid" if paid else "Waiting" if open else {"signed": "Signed", "refused": "Refused", "reserved": "Signing"}[d.verdict] }}</span>
   <div><b>{{ d.total_zat|zec }}</b> to {% for p in d.payments %}{{ p.label or (p.address|short) }}{{ ", " if not loop.last }}{% endfor %}
     {% set memo = d.payments|map(attribute="memo")|select|join("; ") %}{% if memo %}<p class="memo">{{ memo }}</p>{% endif %}
     {% if over %}<p>ThirdKey refused, then director and accountant both signed.</p>{% endif %}
@@ -7,8 +7,9 @@
     {% if d.verdict == "signed" and d.ai.reason %}<p class="why">AI: {{ d.ai.reason }}</p>{% endif %}
     {% if d.verdict == "signed" and d.ai.off %}<p class="note">Signed by rules only, without AI review.</p>{% endif %}
     {% if d.verdict == "refused" and (not d.outcome or d.outcome[1].startswith("Waiting")) %}<p class="note">The two people can still approve it together.</p>{% endif %}
+    {% if d.votes %}<p class="trio">{% for who, vote in d.votes.items() %}<span class="{{ vote or 'none' }}"><svg aria-hidden="true"><use href="#key"/></svg>{{ who|capitalize }} {{ {"yes": "signed", "no": "declined"}.get(vote, "has not signed" if open else "did not sign") }}</span>{% endfor %}{% set bot = {"signed": "yes", "refused": "no"}.get(d.verdict, "none") %}<span class="{{ bot }}"><svg aria-hidden="true"><use href="#key"/></svg>ThirdKey {{ {"yes": "signed", "no": "refused"}.get(bot, "is checking") }}</span></p>{% endif %}
     {% if d.txid %}<code title="{{ d.txid }}">Transaction {{ d.txid|short }}</code>{% endif %}</div>
-  <div class="end">{% if d.outcome %}<span class="chip {{ d.outcome[0] }}">{{ d.outcome[1] }}</span>{% endif %}<time>{{ d["at"]|when }}</time></div></li>{% endmacro %}
+  <div class="end">{% if d.outcome and d.outcome[1] != "Paid" %}<span class="chip {{ d.outcome[0] }}">{{ d.outcome[1] }}</span>{% endif %}<time>{{ d["at"]|when }}</time></div></li>{% endmacro %}
 {% macro fraud(x) %}{% if x %}<p class="hint"><b>This address came in a letter marked “Do not pay yet”</b> ({{ x["at"]|when }}, checked by the {{ x.by }}).{% for s in x.signs %} {{ signs[s] }}.{% endfor %} Call the supplier on a number you already had.</p>{% endif %}{% endmacro %}
 {% macro waiting(requests, me) %}{% if requests %}<section class="card ask"><h2>Waiting for the second person</h2><ul>
   {% for r in requests %}<li><div><b>{{ r.label if r.kind == "recipient" else "Turn the key on" }}</b>

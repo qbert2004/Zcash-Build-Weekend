@@ -51,3 +51,33 @@ if (vault) {
     });
   }
 }
+
+// New payment: pick a recipient with one click and see in advance who has to sign.
+const send = document.querySelector("form.send");
+if (send) {
+  const [to, amount, fate] = ["#to", "#amount", ".fate"].map((q) => send.querySelector(q));
+  const picks = [...send.querySelectorAll("[data-fill]")];
+  const { room, other, why } = send.dataset;
+  const empty = fate.textContent;
+  const explain = () => {
+    const address = to.value.trim();
+    const zat = Math.round(Number(amount.value.replace(",", ".")) * 1e8);
+    const pick = picks.find((p) => p.dataset.fill === address);
+    for (const p of picks) p.setAttribute("aria-pressed", p === pick);
+    if (!address || !(zat > 0)) {
+      fate.className = "fate";
+      fate.textContent = empty;
+      return;
+    }
+    const problem = why || (!pick?.dataset.active ? "this address is not approved yet or still waits" : zat > room ? `the most it can sign now is ${room / 1e8} ZEC` : "");
+    fate.className = problem ? "fate asks" : "fate goes";
+    fate.textContent = problem
+      ? `ThirdKey will refuse: ${problem}. The ${other} will have to press Approve.`
+      : `Should go out at once. ThirdKey signs with you, the ${other} does nothing.`;
+  };
+  for (const p of picks) {
+    p.addEventListener("click", () => { to.value = p.dataset.fill; explain(); (amount.value ? send.querySelector("#memo") : amount).focus(); });
+  }
+  send.addEventListener("input", explain);
+  explain();
+}

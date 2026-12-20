@@ -92,6 +92,11 @@ def outcome(decision: dict, network: dict[str, dict], now: float = 0) -> tuple[s
     return "closed", "Closed, no money moved"
 
 
+def votes_of(seen: dict, demo: Demo) -> dict[str, str]:
+    return {who: "yes" if member in seen["approved"] else "no" if member in seen["declined"] else ""
+            for who, member in demo.members.items()}
+
+
 def still_open(decisions: list[dict], network: dict[str, dict], demo: Demo, now: float = 0) -> list[dict]:
     """Payments that the two people can still approve together, or must cancel because they hold money."""
     found = []
@@ -103,8 +108,7 @@ def still_open(decisions: list[dict], network: dict[str, dict], demo: Demo, now:
         if not left and (seen["signatures"] >= 2 or d["verdict"] == "signed"
                          or (d["verdict"] == "reserved" and demo.running)):
             continue
-        votes = {who: "yes" if member in seen["approved"] else "no" if member in seen["declined"] else ""
-                 for who, member in demo.members.items()}
+        votes = votes_of(seen, demo)
         author = next((who for who, member in demo.members.items() if member == seen["author"]), "")
         found.append({**d, "votes": votes, "author": author, "stuck": left})
     return found
@@ -228,7 +232,9 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
         network = getattr(service.signer, "network", {})
         for d in data["decisions"]:
             d["outcome"] = outcome(d, network, 0 if demo and demo.running else store.now())
-            d["txid"] = (network.get(d["proposal_id"]) or {}).get("txid")
+            seen = network.get(d["proposal_id"]) or {}
+            d["txid"] = seen.get("txid")
+            d["votes"] = votes_of(seen, demo) if demo and "approved" in seen else {}
         by_id = {d["proposal_id"]: d for d in data["decisions"]}
         report = store.last_report()
         findings = [{**f, "payments": [by_id[i] for i in f["ids"] if i in by_id]}
@@ -480,6 +486,6 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
                 if word == "approve" and d["votes"].get(me) == "yes":
                     raise NotAllowed("You have already signed this payment. The other person must approve it")
                 started(demo.answer(me, proposal_id, "cancel" if word == "decline" and d["author"] == me else word))
-            return act(request, change)
+            return act(request, change, to="pay")  # the page that shows the keys at work
 
     return app

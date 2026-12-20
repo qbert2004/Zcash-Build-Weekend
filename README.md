@@ -76,10 +76,10 @@ ThirdKey signs only if **every** line is true. The numbers are defaults and can 
 | Page | What it is for |
 |---|---|
 | Public page | What the key does, what a thief gets, the price |
-| Overview | Shielded balance read by the key itself, how much of the limits is used, latest payments |
+| Overview | What needs your answer, shielded balance read by the key itself, how much of the limits is used, latest payments |
 | Check a letter | Paste a letter or an invoice before paying it: what code sees, what AI may see, what is wrong with it |
-| New payment | Demo vault only: create a payment as one person, then approve or decline it as the other, as in the Zafe app |
-| Payments | Every decision with its reason, what became of the payment, the transaction id |
+| New payment | Demo vault only: the page says in advance who will have to sign. Create a payment as one person, then approve or decline it as the other, as in the Zafe app |
+| Payments | Every decision with its reason, which of the three keys signed, what became of the payment, the transaction id |
 | Recipients | Approved addresses. One person asks, the other confirms |
 | AI analysis | The AI report with the payments it is about, and the facts counted by code |
 | Rules and fee | Limits, AI state, paid until |

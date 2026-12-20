@@ -296,13 +296,16 @@ def test_payment_larger_than_the_vault_is_explained(lab):
 def test_payment_by_two_people_is_listed_as_paid(lab):
     store, demo, _, _ = lab
     store.decide(Proposal(PID, "d", (Payment("evil", 5),)))
+    demo.members = {"director": "d", "accountant": "a"}
 
     class Vault:
         network = {PID: {"status": "Open", "signatures": 1, "txid": None, "block": None, "author": "d",
                          "approved": ["d"], "declined": []}}
     client = TestClient(create_app(store, Service(store, Vault(), None), CODES, demo=demo))
     client.post("/demo/enter/director")
-    assert '<span class="stamp">Refused</span>' in client.get("/app/payments").text
+    page = client.get("/app/payments").text
+    assert '<span class="stamp">Waiting</span>' in page and "Director signed" in page and "Accountant has not signed" in page
+    assert "ThirdKey refused" in page
     assert "Nothing here yet" in client.get("/app/payments?show=paid").text
     Vault.network[PID].update(status="Broadcast", signatures=2, txid="f" * 64, block=7)
     page = client.get("/app/payments?show=paid").text
