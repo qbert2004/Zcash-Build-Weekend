@@ -134,7 +134,7 @@ Needs Python 3.12 and, for the live parts, Linux or WSL with Rust and
 
 ```bash
 pip install -r requirements.txt pytest
-pytest                              # unit tests, no network, expect "272 passed"
+pytest                              # unit tests, no network, expect "121 passed"
 cp .env.example .env                # add OVERPAY_TOKEN
 ```
 
@@ -178,8 +178,8 @@ payments, and so does every decision. The demo works without an Overpay token: t
 answer. With `on` and no answer from AI, ThirdKey refuses every payment on purpose, except its own due fee.
 
 `scripts/eval_ai.py` measures AI on 16 labelled letters, 12 payments and 4 histories, with real Overpay credits.
-`scripts/eval_ai.py code` runs the letters without AI. We ran the whole set three times on 20 December 2026, on two computers, with
-`deepseek/deepseek-v4.1-flash`, names and amounts hidden as in real use:
+`scripts/eval_ai.py code` runs the letters without AI. We ran the whole set three times on
+20 December 2026, on two computers, with `deepseek/deepseek-v4.1-flash`, names and amounts hidden as in real use:
 
 | | Fraud caught | Honest ones stopped by mistake |
 |---|---|---|
@@ -198,19 +198,17 @@ locked, so now code alone decides about a fee that is due.
 
 ## Overpay
 
-Both parts of the project buy AI from the [Overpay inference API](https://overpay.com/docs/services/inference)
-through one client, `app/overpay_client.py`. ThirdKey tries two backup models if the first one fails.
+ThirdKey buys AI from the [Overpay inference API](https://overpay.com/docs/services/inference) through one client,
+`thirdkey/overpay_client.py`. It tries two backup models if the first one fails.
 
 | Where | What the AI does | If Overpay does not answer |
 |---|---|---|
-| ThirdKey, `thirdkey/letters.py` | Finds signs of fraud in the words of a letter. It can only add a warning | Address and amount are still checked by code. The page says that nobody checked the words |
-| ThirdKey, `thirdkey/reviewer.py` | Second look at a payment that passed every rule. It can only refuse | No signature, the two people decide |
-| ThirdKey, `thirdkey/analyst.py` | Reads the payment history and reports what looks strange. It cannot pay or change rules | The page shows the facts counted by code and says that the AI did not answer |
-| ZecPay AI, `app/ai_service.py` | Turns a typed sale into an invoice, writes the receipt text | The merchant enters the total. No price is guessed |
+| `thirdkey/letters.py` | Finds signs of fraud in the words of a letter. It can only add a warning | Address and amount are still checked by code. The page says that nobody checked the words |
+| `thirdkey/reviewer.py` | Second look at a payment that passed every rule. It can only refuse | No signature, the two people decide |
+| `thirdkey/analyst.py` | Reads the payment history and reports what looks strange. It cannot pay or change rules | The page shows the facts counted by code and says that the AI did not answer |
 
-On 19 December 2026 ZecPay AI got three paid answers through this client, for $0.00036 in total. On 20 December
-ThirdKey used it for the checks under [Run it](#run-it). For most of that day Overpay rejected every order, see
-[Limitations](#limitations).
+On 20 December 2026 ThirdKey got real paid answers through this client for the checks under [Run it](#run-it). For most
+of that day Overpay rejected every order, see [Limitations](#limitations).
 
 ## Privacy and security
 
@@ -286,27 +284,24 @@ counted, so the fee is an example and not a calculated price.
   (its license: `scripts/live/ZAFE-LICENSE-MIT`).
 - The local chain is [ths](https://github.com/zcashlabs/thus-spoke-zakura) (MIT).
 - Ours: `thirdkey/` (rules, ledger, AI review, signer link, panel), the live tests and the Overpay client.
-- `app/` is ZecPay AI, the team's merchant checkout with real testnet payments and refunds. It has its own
-  documentation in [docs/ZECPAY.md](docs/ZECPAY.md). ThirdKey shares its Overpay client.
+- The Git history also holds ZecPay AI, a merchant checkout that we built first this weekend. We removed it to submit
+  one product. Only the Overpay client came from it.
 - A significant part of the code and this text was generated with Claude (Anthropic) under the team's
   direction.
 
 What the team decided and did:
 
-- Chose the problem. We started with a checkout, dropped an idea about verifying documents, and added ThirdKey,
+- Chose the problem. We started with a checkout, dropped an idea about verifying documents, and moved to ThirdKey,
   which was Amirkhan's idea.
-- Set the rules the code must follow: the shop's website must never be able to spend, test money only, and the
-  AI may refuse a payment but never approve one past the limits.
-- Set up the Overpay account, its credits and the testnet coins used in the checks.
-- Found while trying the checkout that it made up prices when the AI was down, and had it fixed. Now it asks
-  the merchant for the total.
+- Set the rules the code must follow: test money only, and the AI may refuse a payment but never approve one past the limits.
+- Set up the Overpay account and its credits.
 
 ## Team and submission
 
 | | |
 |---|---|
-| Sanzhar Mussainov | Zcash payments: testnet wallets, watch-only site, refunds, sales report |
-| Amirkhan Zhanbosynov | ThirdKey: rules, signer, website and attack lab; first version of ZecPay AI |
+| Sanzhar Mussainov | Overpay account, AI measurements, checks and README; the earlier checkout |
+| Amirkhan Zhanbosynov | ThirdKey: rules, signer, website and attack lab |
 | Akberen Boribek | Demo and submission |
 | Islam Mukhambetkali | User testing |
 | Repository | https://github.com/qbert2004/Zcash-Build-Weekend |

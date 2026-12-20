@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from app import overpay_client as oc
+from thirdkey import overpay_client as oc
 
 
 def serve(monkeypatch, outcome):

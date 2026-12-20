@@ -8,19 +8,25 @@ from __future__ import annotations
 
 import json
 import asyncio
-from typing import Any, Awaitable, Callable
+import os
+from pathlib import Path
+from typing import Any
 
 import httpx
+from dotenv import load_dotenv
 
-from app.config import OVERPAY_BASE_URL, OVERPAY_TOKEN, OVERPAY_INFERENCE_LISTING, AI_MODEL, AI_MODELS
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
+OVERPAY_TOKEN: str = os.getenv("OVERPAY_TOKEN", "")
+OVERPAY_BASE_URL: str = "https://overpay.com/api/v1"
+OVERPAY_INFERENCE_LISTING: str = "7d695e95-6c9c-5a26-a685-57fec7f8bfad"
+
+AI_MODEL: str = os.getenv("AI_MODEL", "deepseek/deepseek-v4.1-flash")
+AI_MODELS: tuple[str, ...] = (AI_MODEL, "openai/gpt-5-mini", "~z-ai/glm-flash-latest")
 
 
 class OverpayError(Exception):
     pass
-
-
-# Called with what each finished order cost (US cents), so the app can show what it spent on AI.
-charge_listeners: list[Callable[[float], Awaitable[None]]] = []
 
 
 async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKEN) -> dict[str, Any]:
@@ -60,7 +66,7 @@ async def _infer(prompt: str, model: str, token: str) -> dict[str, Any]:
 
         delivered = order.get("delivered_content")
         if delivered:
-            return await _delivered(delivered)
+            return _parse_delivery(delivered)
 
         _raise_if_rejected(order)
         for _ in range(60):
@@ -75,7 +81,7 @@ async def _infer(prompt: str, model: str, token: str) -> dict[str, Any]:
             _raise_if_rejected(data)
             delivered = data.get("delivered_content")
             if delivered:
-                return await _delivered(delivered)
+                return _parse_delivery(delivered)
 
         raise OverpayError("Inference timed out after 60 seconds")
 
@@ -99,13 +105,6 @@ def _raise_if_rejected(order: dict[str, Any]) -> None:
         rejection = order.get("rejection") or {}
         reason = ": ".join(filter(None, (rejection.get("reason_code"), rejection.get("message"))))
         raise OverpayError(f"Overpay rejected the order: {reason or 'no reason given'}")
-
-
-async def _delivered(delivered: Any) -> dict[str, Any]:
-    result = _parse_delivery(delivered)
-    for listener in charge_listeners:
-        await listener(result["cost"] or 0)
-    return result
 
 
 def _order(body: dict[str, Any]) -> dict[str, Any]:

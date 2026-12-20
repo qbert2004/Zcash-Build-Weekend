@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 if len(sys.argv) > 1 and not load_dotenv(sys.argv[1], override=True):
     sys.exit(f"Cannot read settings from {sys.argv[1]}")
 
-from app.overpay_client import infer_with_backup
+from thirdkey.overpay_client import infer_with_backup  # first: it reads .env, which config needs
 from thirdkey import config
 from thirdkey.demo import Demo
 from thirdkey.service import Service

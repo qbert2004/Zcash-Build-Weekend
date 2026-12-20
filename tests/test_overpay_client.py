@@ -6,7 +6,7 @@ import json
 import httpx
 import pytest
 
-from app import overpay_client
+from thirdkey import overpay_client
 
 
 def test_order_wrapped_in_data_is_read(monkeypatch):
@@ -26,15 +26,8 @@ def test_order_wrapped_in_data_is_read(monkeypatch):
         pass
 
     monkeypatch.setattr(overpay_client.asyncio, "sleep", no_wait)
-    charges = []
-
-    async def listener(cents):
-        charges.append(cents)
-
-    monkeypatch.setattr(overpay_client, "charge_listeners", [listener])
     result = asyncio.run(overpay_client.infer("hi", token="test"))
     assert (result["description"], result["cost"]) == ("hello", 1)
-    assert charges == [1]  # every finished order is reported, so AI spending can be shown
 
 
 @pytest.mark.parametrize("poll", [

@@ -10,10 +10,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout.reconfigure(encoding="utf-8")
 
-from app.overpay_client import infer_with_backup
 from thirdkey.analyst import count, report
 from thirdkey.letters import inspect, judge, read
 from thirdkey.masking import aliases, mask
+from thirdkey.overpay_client import infer_with_backup
 from thirdkey.policy import Limits, Payment, Proposal, Usage
 from thirdkey.reviewer import review
 
