@@ -23,7 +23,8 @@
     </form>
     {% else %}
     <section class="slip pay-to" aria-labelledby="scan">
-        <h2 id="scan">Scan with a Zcash wallet</h2>
+        <h2 id="scan">Scan with a testnet wallet</h2>
+        <p class="hint">This is the Zcash test network. A main network wallet will say that the address is not valid.</p>
         <img src="{{ invoice.qr_code }}" alt="QR code with the address, the amount and the invoice number" class="qr-code" width="300" height="300">
         <a class="btn btn-primary wallet-link" href="{{ invoice.payment_uri }}">Open in a wallet app</a>
         <div class="form-group">
