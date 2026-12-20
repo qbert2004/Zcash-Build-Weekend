@@ -27,10 +27,29 @@
     <p class="small">The exchange rate is held until {{ invoice.expires_at[11:16] }} UTC.</p>
     {% endif %}
 
-    {% if invoice.late_zec > 0 %}
-    <div class="alert alert-warning">
-        <strong>Late payment:</strong> {{ "%.8f" | format(invoice.late_zec|float) }} ZEC arrived for this invoice,
-        but not in full before it expired. It was not counted as paid. Check it in your wallet and settle it with the customer.
+    {% if check.payments %}
+    <h3>Payments received</h3>
+    {% if check.outcome == "overpaid" %}
+    <div class="alert alert-warning"><strong>Overpaid</strong> by {{ check.difference }} ZEC. The sale is paid; the extra money belongs to the customer.</div>
+    {% elif check.outcome == "late" %}
+    <div class="alert alert-warning"><strong>Late payment:</strong> {{ check.late }} ZEC arrived after the invoice expired, so it was not counted as paid. Settle it with the customer.</div>
+    {% elif check.outcome == "underpaid" and check.closed %}
+    <div class="alert alert-warning"><strong>Underpaid:</strong> {{ check.received }} of {{ check.due }} ZEC arrived before the invoice expired. It is not paid. Settle it with the customer.</div>
+    {% endif %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Amount (ZEC)</th><th>Arrived</th><th>Confirmations</th><th>Transaction</th></tr></thead>
+            <tbody>
+                {% for payment in check.payments %}
+                <tr>
+                    <td>{{ payment.amount }}</td>
+                    <td>{{ "late" if payment.late else "in time" }}</td>
+                    <td>{{ "confirmed" if payment.confirmations >= min_confirmations else payment.confirmations }}</td>
+                    <td><code style="overflow-wrap: anywhere">{{ payment.txid }}</code></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
     {% endif %}
 

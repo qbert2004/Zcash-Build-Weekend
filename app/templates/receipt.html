@@ -33,11 +33,16 @@
             </div>
         </div>
 
-        {% if invoice.txid %}
+        {% if check.difference > 0 %}
+        <div class="alert alert-warning">You paid {{ check.difference }} ZEC more than the invoice. Ask the shop to return it.</div>
+        {% endif %}
+        {% if not check.simulated %}
+        {% for payment in check.payments %}
         <div class="detail-row">
-            <span>Transaction:</span>
-            <code style="overflow-wrap: anywhere">{{ invoice.txid }}</code>
+            <span>Transaction{% if check.payments | length > 1 %} {{ loop.index }} ({{ payment.amount }} ZEC){% endif %}:</span>
+            <code style="overflow-wrap: anywhere">{{ payment.txid }}</code>
         </div>
+        {% endfor %}
         <div class="privacy-note">
             This payment was made using Zcash shielded transactions on testnet.
             The amount, memo and addresses are encrypted on the blockchain.

@@ -25,7 +25,7 @@ from app import overpay_client, payments, zecd_client
 from app.ai_service import AiUnavailable, InvoiceParseError, generate_receipt_text, parse_invoice_description
 from app.config import (
     AI_PACK_INVOICES, AI_PACK_PRICE_ZEC, AI_TRIAL_INVOICES, DEMO_MODE, INVOICE_TTL_MINUTES,
-    OVERPAY_TOKEN, PAYMENT_POLL_SECONDS, ZECD_ZECPAY_WALLET,
+    OVERPAY_TOKEN, PAYMENT_POLL_SECONDS, ZEC_MIN_CONFIRMATIONS, ZECD_ZECPAY_WALLET,
 )
 from app.exchange import RateUnavailable, get_zec_kzt_rate, kzt_to_zec
 from app.models import CreateInvoiceRequest, InvoiceData, InvoiceStatus, LineItem
@@ -38,12 +38,12 @@ from app.zcash_utils import (
 
 
 async def _watch_payments() -> None:
-    """Ask the wallet about open invoices regularly, so the time each payment was first seen
+    """Ask the wallet about invoices regularly, so the time each payment was first seen
     is recorded even when no page is open. That time decides whether it beat the expiry."""
     while True:
         await asyncio.sleep(PAYMENT_POLL_SECONDS)
         try:
-            await payments.refresh_unpaid()
+            await payments.refresh_all()
         except zecd_client.WalletError as error:
             print(f"Wallet error: {error}")
 
@@ -69,7 +69,8 @@ templates.env.globals["demo_mode"] = DEMO_MODE
 # Longer text would not fit in the payment QR code or is not a sale description.
 _MAX_NAME, _MAX_DESCRIPTION = 60, 2000
 _MAX_TOTAL_KZT = Decimal("1000000000")
-templates.env.globals.update(max_name=_MAX_NAME, max_description=_MAX_DESCRIPTION)
+templates.env.globals.update(max_name=_MAX_NAME, max_description=_MAX_DESCRIPTION,
+                             min_confirmations=ZEC_MIN_CONFIRMATIONS)
 
 _RATE_MESSAGE = "The ZEC exchange rate is unavailable, so no invoice was created. Please try again shortly."
 
@@ -110,13 +111,14 @@ def _render(request: Request, name: str, context: dict | None = None, status_cod
 async def index(request: Request):
     wallet_error = None
     try:
-        await payments.refresh_unpaid()
+        await payments.refresh_all()
     except zecd_client.WalletError as error:
         print(f"Wallet error: {error}")
         wallet_error = _wallet_message(error)
     invoices = await db.list_invoices()
     return _render(request, "index.html", {
         "invoices": invoices,
+        "checks": {invoice.id: payments.reconcile(invoice) for invoice in invoices},
         "has_token": bool(OVERPAY_TOKEN),
         "wallet_error": wallet_error,
         "account": await db.ai_account(AI_TRIAL_INVOICES),
@@ -319,7 +321,11 @@ async def view_invoice(request: Request, invoice_id: str):
     invoice = await db.get_invoice(invoice_id)
     if not invoice:
         return _render(request, "error.html", {"message": "Invoice not found"}, status_code=404)
-    return _render(request, "invoice.html", {"invoice": invoice, "expired": _is_expired(invoice)})
+    return _render(request, "invoice.html", {
+        "invoice": invoice,
+        "expired": _is_expired(invoice),
+        "check": payments.reconcile(invoice),
+    })
 
 
 @app.get("/checkout/{invoice_id}", response_class=HTMLResponse)
@@ -363,6 +369,7 @@ async def receipt(request: Request, invoice_id: str):
     return _render(request, "receipt.html", {
         "invoice": invoice,
         "receipt_text": receipt_text,
+        "check": payments.reconcile(invoice),
     })
 
 
