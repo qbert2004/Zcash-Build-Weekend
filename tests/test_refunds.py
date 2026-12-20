@@ -1,6 +1,8 @@
 """Refunds: never more than received, never twice, and confirmed only by the wallet."""
 
 import asyncio
+import csv
+import io
 from decimal import Decimal
 
 import pytest
@@ -133,7 +135,21 @@ def test_refund_paid_twice_is_shown(till):
     [refund] = made(till, invoice_id)
     send(till, refund), send(till, refund)
     assert made(till, invoice_id)[0].amount_zec == D("0.02")
-    assert "Refunded more than was received" in till.get(f"/invoice/{invoice_id}").text
+    assert "Refunded 0.01000000 ZEC more than was received" in till.get(f"/invoice/{invoice_id}").text
+    # The shop closes its day with the report, so it must not look like an ordinary paid sale there.
+    today = asyncio.run(report.build("today"))
+    assert [r.invoice.id for r in today.problems] == [invoice_id] and today.over_refunded == D("0.01")
+    assert "refunded too much" in till.get("/report").text
+    [line] = csv.DictReader(io.StringIO(report.to_csv(today).lstrip("\ufeff")))
+    assert line["over_refunded_zec"] == "0.01000000" and line["transactions"]
+
+
+def test_exact_refund_is_not_a_problem(till):
+    invoice_id = sell(till, "0.01")
+    prepare(till, invoice_id, "0.01")
+    send(till, made(till, invoice_id)[0])
+    made(till, invoice_id)
+    assert not row(invoice_id).is_problem and "refunded too much" not in till.get("/report").text
 
 
 @pytest.mark.parametrize("amount", ["", "0", "-1", "NaN", "Infinity", "1e-9", "0.000000001", "1e99", "abc", "0,01"])

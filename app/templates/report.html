@@ -16,6 +16,10 @@
     <div class="alert alert-warning">{{ report.older_problems }} more invoice(s) outside this period need attention. <a href="/report?period=all">Show all</a></div>
     {% endif %}
 
+    {% if report.over_refunded %}
+    <div class="alert alert-warning"><strong>{{ report.over_refunded | zec }} ZEC refunded beyond what was received.</strong> A refund may have been paid twice. Open the invoices marked below.</div>
+    {% endif %}
+
     <div class="stats-row">
         <div class="stat-card">
             <span class="stat-value">{{ "%.2f" | format(report.sales_kzt) }} ₸</span>
@@ -53,8 +57,9 @@
                     <td>{{ row.at.strftime("%Y-%m-%d %H:%M") }}</td>
                     <td><a href="/invoice/{{ row.invoice.id }}">{{ row.invoice.id }}</a></td>
                     <td>
-                        <span class="badge badge-{{ 'paid' if row.is_sale and not row.to_settle else 'expired' if row.check.outcome == 'expired' else 'pending' }}">{{ row.check.outcome }}</span>
+                        <span class="badge badge-{{ 'paid' if row.is_sale and not row.is_problem else 'expired' if row.check.outcome == 'expired' else 'pending' }}">{{ row.check.outcome }}</span>
                         {% if row.check.simulated %}<span class="badge badge-pending">simulated</span>{% endif %}
+                        {% if row.over_refunded %}<span class="badge badge-pending">refunded too much</span>{% endif %}
                     </td>
                     <td>{{ row.to_settle | zec if row.to_settle else "—" }}</td>
                     <td>{{ "%.2f" | format(row.invoice.total_kzt) }}</td>

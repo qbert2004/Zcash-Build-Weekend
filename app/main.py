@@ -335,18 +335,19 @@ async def view_invoice(request: Request, invoice_id: str):
         wallet_error = await _refresh_or_explain()
         invoice, made = await db.get_invoice(invoice_id), await db.list_refunds(invoice_id)
     unpaid = next((refund for refund in made if refund.status == "prepared"), None)
+    row = report.make_rows([invoice], made)[0]
     return _render(request, "invoice.html", {
         "invoice": invoice,
         "expired": _is_expired(invoice),
-        "check": payments.reconcile(invoice),
-        "to_settle": report.make_rows([invoice], made)[0].to_settle,
+        "check": row.check,
+        "to_settle": row.to_settle,
         "refunds": made,
         "refunds_open": any(refund.status in ("prepared", "sent") for refund in made),
         "unpaid_refund": unpaid,
         "unpaid_request": refunds.payment_request(unpaid) if unpaid else None,
         "refund_available": refunds.available(invoice, made),
         "refund_suggested": refunds.suggested(invoice, made),
-        "refunded_too_much": refunds.total(made, "sent", "confirmed") > refunds.confirmed_money(invoice),
+        "over_refunded": row.over_refunded,
         "wallet_error": wallet_error,
     })
 

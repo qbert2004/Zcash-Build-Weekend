@@ -210,7 +210,7 @@ AI cost recorded for that sale: $0.000113 for parsing and $0.000128 for the rece
 
 ### Payment problems and refunds, verified on testnet (20 December 2026)
 
-The customer paid from its own separate wallet, and the shop refunded from its spending wallet using only the link shown by the site. The payments and refunds were sent by commands to the wallets, not by scanning the QR code with a phone. The website was connected only to the watch-only wallet. Totals were entered by hand, because Overpay was rejecting orders at the time.
+The customer paid from its own separate wallet, and the shop refunded from its spending wallet using only the link shown by the site. The payments and refunds were sent by commands to the wallets; no phone wallet was used. The website was connected only to the watch-only wallet. Totals were entered by hand, because Overpay was rejecting orders at the time.
 
 | Step | Result | Transaction |
 |------|--------|-------------|
@@ -220,6 +220,9 @@ The customer paid from its own separate wallet, and the shop refunded from its s
 | Refund of that overpayment | recognised by the watch-only wallet, `confirmed` in under 2 minutes; received by the customer's wallet with its memo | `575ea015c99688c300d1ce1d6083b979b79c861c1b5e8faa42e155f091d33715` |
 | Late payment: 0.00048197 ZEC, sent after the invoice expired | `late`, not counted as a sale | `f8b4a24c01a49db2ba90c5af174803f3dc3e56d17d7f771c4a1680496fba1d23` |
 | Refund of the late payment, to the address the customer left before paying | recognised and `confirmed` | `38d53b12bab84eff47eff3f7e2853640d7e4a1fd103cc2be41ad1f28d9da2808` |
+| Sale paid from its QR code: a screenshot of the checkout page was decoded with OpenCV, and the customer's wallet paid exactly what the code said | `paid`, 0.00096053 ZEC | `b6825c7dfce4b7a1cbc05db284ec2dc3e4bb49f13d91196e7aba63d75fa2cc62` |
+| Refund of that sale from its QR code, decoded the same way | recognised 3 seconds after sending, and the QR code was removed from the page | `45be830bdf5a22aef300dd5884f692891156f58e0ba05fb45ec1437ae67e6c0e` |
+| The same refund link paid a second time, on purpose | both payments recorded; the invoice and the report warn that 0.00096053 ZEC was refunded beyond what was received | `0b0be18d0232188838bdcbd54b6b9878d1f1dc2cc5df67752acef4a5a497d4ca` |
 | Refund address that is transparent, or belongs to the shop; changing it after payment; refunding more than received | all refused | none |
 
 ### Manual verification
@@ -246,7 +249,7 @@ The customer paid from its own separate wallet, and the shop refunded from its s
 - **No login**: Anyone who can open the site can see and create invoices. Run it on localhost only.
 - **Exchange rate**: Uses the CoinGecko free API. If it does not answer, a rate at most 10 minutes old is reused; otherwise no invoice is created. Not suitable for high-precision financial settlement.
 - **Single merchant**: The prototype serves one merchant. Multi-tenant support would require authentication.
-- **Refunds are paid by hand**: The app prevents preparing too large or repeated refunds, but it cannot stop the shop from paying the same link twice in its wallet. It recognises both payments and warns. Refunds are in ZEC as received; the exchange rate may have changed since the sale.
+- **Refunds are paid by hand**: The app prevents preparing too large or repeated refunds, but it cannot stop the shop from paying the same link twice in its wallet. It removes the QR code once the wallet shows the payment, and if the link is paid again it records both payments and warns on the invoice and in the report. Refunds are in ZEC as received; the exchange rate may have changed since the sale.
 - **Refund address without login**: Anyone who can open the checkout page can set the refund address until a payment arrives.
 - **Report**: It is a working summary, not a tax document. Money settled outside the app (for example in cash) stays in the "to settle" list.
 - **AI outages**: If Overpay is unavailable, or the AI finds no valid price for every item, no invoice is created. The merchant is asked to enter the total; the app never guesses a price. The AI can still misread a sale, so check the items before sharing an invoice.

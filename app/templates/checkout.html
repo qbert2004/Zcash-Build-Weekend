@@ -36,7 +36,7 @@
 
         {% if not demo_mode and not expired %}
         <div class="qr-section pay-to">
-            <img src="{{ invoice.qr_code }}" alt="Zcash Payment QR Code" class="qr-code">
+            <img src="{{ invoice.qr_code }}" alt="Zcash Payment QR Code" class="qr-code" style="width: 300px; max-width: 100%; height: auto">
             <p class="qr-hint">Scan with your Zcash wallet</p>
         </div>
 

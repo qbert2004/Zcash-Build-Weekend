@@ -46,6 +46,15 @@ class Row:
         return max(ZERO, self.check.to_settle - self.refunded)
 
     @property
+    def over_refunded(self) -> Decimal:
+        """Sent back beyond what arrived, for example when the shop paid one refund twice."""
+        return max(ZERO, self.refunded - refunds.confirmed_money(self.invoice))
+
+    @property
+    def is_problem(self) -> bool:
+        return self.to_settle > 0 or self.over_refunded > 0
+
+    @property
     def net_kzt(self) -> Decimal:
         """The sale without what was refunded from it. Returning extra money does not reduce it."""
         returned = max(ZERO, self.refunded - self.check.to_settle)
@@ -78,7 +87,7 @@ class Report:
 
     @property
     def problems(self) -> list[Row]:
-        return [row for row in self.rows if row.to_settle > 0]
+        return [row for row in self.rows if row.is_problem]
 
     @property
     def sales_kzt(self) -> Decimal:
@@ -95,6 +104,10 @@ class Report:
     @property
     def sales_zec(self) -> Decimal:
         return sum((row.check.due for row in self.sales), ZERO)
+
+    @property
+    def over_refunded(self) -> Decimal:
+        return sum((row.over_refunded for row in self.rows), ZERO)
 
     @property
     def to_settle(self) -> Decimal:
@@ -115,8 +128,8 @@ async def build(period: str) -> Report:
     every = make_rows([i for i in await db.all_invoices() if i.kind == "sale"], await db.list_refunds())
     rows = [row for row in every if start is None or row.at >= start]
     rows.sort(key=lambda row: row.at, reverse=True)
-    rows.sort(key=lambda row: row.to_settle <= 0)  # problems first, newest on top of each part
-    return Report(period, rows, sum(row.to_settle > 0 for row in every) - sum(row.to_settle > 0 for row in rows))
+    rows.sort(key=lambda row: not row.is_problem)  # problems first, newest on top of each part
+    return Report(period, rows, sum(row.is_problem for row in every) - sum(row.is_problem for row in rows))
 
 
 def _text(value: str) -> str:
@@ -134,7 +147,7 @@ def to_csv(report: Report, excel: bool = False) -> str:
     writer = csv.writer(out, delimiter=";" if excel else ",")
     writer.writerow(["date_utc+5", "invoice", "merchant", "items", "result", "simulated", "total_kzt", "kzt_per_zec",
                      "due_zec", "received_in_time_zec", "received_late_zec", "difference_zec", "refunded_zec", "to_settle_zec",
-                     "transactions"])
+                     "over_refunded_zec", "transactions"])
     for row in report.rows:
         invoice, check = row.invoice, row.check
         writer.writerow([
@@ -143,6 +156,7 @@ def to_csv(report: Report, excel: bool = False) -> str:
             check.outcome, "yes" if check.simulated else "no",
             number(invoice.total_kzt, 2), number(invoice.zec_kzt_rate, 2),
             number(check.due), number(check.received), number(check.late), number(check.difference),
-            number(row.refunded), number(row.to_settle), " ".join(check.txids),
+            number(row.refunded), number(row.to_settle), number(row.over_refunded),
+            " ".join(check.txids),
         ])
     return "\ufeff" + out.getvalue()
