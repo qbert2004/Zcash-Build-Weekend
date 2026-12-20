@@ -149,6 +149,13 @@ class Store:
     def _paid_until(db: sqlite3.Connection) -> float:
         return db.execute("SELECT COALESCE(MAX(paid_until),0) t FROM fees").fetchone()["t"]
 
+    def is_due_fee(self, proposal: Proposal) -> bool:
+        """Exactly the fee, to the address from the settings, while it is due. There is nothing for AI to judge."""
+        if not self.fee or [(p.address, p.amount_zat) for p in proposal.payments] != [(self.fee.address, self.fee.zat)]:
+            return False
+        with self._db() as db:
+            return self._paid_until(db) <= self.now()
+
     def credit_fees(self, sent: list[Proposal], now: float | None = None) -> None:
         """Extend the paid period once for every fee payment that is on the chain."""
         if not self.fee:

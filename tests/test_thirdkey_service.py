@@ -218,3 +218,24 @@ def test_stock_of_signatures_is_refilled_at_start_and_after_each_new_payment(sto
     signer.waiting.append(pay(C, zat=1))
     passes(2)
     assert signer.refills == 4 and C in signer.signed, "a failed refill is repeated and stops nothing"
+
+
+def test_ai_cannot_lock_the_key_by_refusing_its_fee(paid_store):
+    signer, ai = FakeSigner(pay(A, zat=5, to="feeaddr")), FakeAI(suspicious=True)
+    tick(paid_store, signer, ai)
+    assert signer.signed == [A] and ai.calls == 0, "the address and the amount come from the settings"
+    assert paid_store.snapshot()["decisions"][0]["ai"] == {"off": True}, "the panel says that AI did not look"
+    signer.waiting = [pay(B, zat=4, to="feeaddr")]
+    tick(paid_store, signer, ai)
+    assert signer.refused == [B] and ai.calls == 1, "another amount is an ordinary payment"
+    paid_store.credit_fees([pay(A, zat=5, to="feeaddr")])
+    signer.waiting = [pay(C, zat=5, to="feeaddr")]
+    tick(paid_store, signer, ai)
+    assert signer.refused == [B, C] and ai.calls == 2, "a second fee while the key is paid is checked"
+
+
+def test_due_fee_still_obeys_the_rules(paid_store):
+    paid_store.freeze("director")
+    signer = FakeSigner(pay(A, zat=5, to="feeaddr"))
+    tick(paid_store, signer, FakeAI())
+    assert signer.refused == [A] and not signer.signed
