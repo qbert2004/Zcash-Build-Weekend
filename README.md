@@ -172,8 +172,19 @@ AI does not check payments, and so does every decision.
 
 `scripts/eval_ai.py` measures AI on 16 labelled letters, 12 payments and 4 histories, with real Overpay credits.
 `scripts/eval_ai.py code` runs the letters without AI. Code alone stopped 3 of the 8 fraud letters and raised no
-alarm on the 8 honest ones. We wrote these letters ourselves, so this shows the idea and is not a benchmark. The other
-5 frauds are only in the words, which is the job of the AI.
+alarm on the 8 honest ones. The other 5 frauds are only in the words, which is the job of the AI.
+
+Result of one run through Overpay on 20 December 2026 (model `deepseek/deepseek-v4.1-flash`):
+
+| What was checked | Fraud caught | False alarms |
+|---|---|---|
+| Letters, code only | 3 of 8 | 0 of 8 |
+| Letters, code and AI | 8 of 8 | 0 of 8 |
+| Payments, AI | 6 of 6 | 0 of 6 |
+| Histories, AI reports | 3 of 3 | 0 of 1 |
+
+We wrote all the examples ourselves and the set is small, so this shows the idea and is not a benchmark. In one
+history the report named the right payment but also two ordinary ones next to it.
 
 ## Overpay
 
@@ -187,8 +198,8 @@ through one client, `app/overpay_client.py`. ThirdKey tries two backup models if
 | ThirdKey, `thirdkey/analyst.py` | Reads the payment history and reports what looks strange. It cannot pay or change rules | The page shows the facts counted by code and says that the AI did not answer |
 | ZecPay AI, `app/ai_service.py` | Turns a typed sale into an invoice, writes the receipt text | The merchant enters the total. No price is guessed |
 
-On 19 December 2026 ZecPay AI got three paid answers through this client, for $0.00036 in total. On 20 December
-Overpay accepted our token but rejected every order, see [Limitations](#limitations).
+Both parts got real paid answers through this client: ZecPay AI on 19 and 20 December 2026, ThirdKey on 20 December.
+For most of 20 December Overpay rejected every order, so we also saw both parts handle an outage.
 
 ## Privacy and security
 
@@ -220,11 +231,10 @@ Overpay accepted our token but rejected every order, see [Limitations](#limitati
 
 ## Limitations
 
-- **The AI's accuracy is not measured yet, for letters, payment checks or reports.** Hiding names and amounts also
-  makes its work harder, and we do not know yet by how much. On 20 December 2026 Overpay
-  rejected every inference order we placed with `upstream_unavailable`, on models from eight vendors, and charged
-  nothing. The code around the AI is covered by tests with a stand-in model. What we did confirm live is the
-  failure path: without an AI answer the payment was refused, and the report page says that the AI did not answer.
+- **The AI was measured only on our own small set of examples**, in one run (see the table above). Real fraud can look
+  different, so the coded limits stay in force whatever the AI says.
+- **The AI depends on Overpay.** For most of 20 December 2026 it rejected every order with `upstream_unavailable` and
+  charged nothing. Without an AI answer the payment was refused, and the report page said that the AI did not answer.
 - Experimental and unaudited, like the Zafe code under it. Tested on regtest only. Do not use real funds.
 - **Known vulnerabilities in libraries.** On 20 December 2026 we checked every library against the
   [OSV database](https://osv.dev). The installed Python libraries of the website had none (only the `pip`
@@ -246,8 +256,9 @@ A company pays a monthly fee in ZEC for a hosted third key (0.05 ZEC for 30 days
 settings). The running cost is mostly AI. Payment checks run only on payments that already passed every rule.
 Reports also run after a refusal, and a letter is read when a person asks for it. All are capped per day. Overpay reports the charge for
 each answer and ThirdKey stores it with the decision. On 19 December ZecPay, with the same client
-and default model, paid about $0.0001 per AI call ([details](docs/ZECPAY.md)). ThirdKey's prompt is longer and
-its cost is not measured yet, so the fee is an example and not a calculated price.
+and default model, paid about $0.0001 per AI call ([details](docs/ZECPAY.md)). ThirdKey's 12 payment checks cost
+$0.0021 in total, under $0.0002 each. Letters and reports are not priced yet, so the fee is an example and not a
+calculated price.
 
 ## Existing work and AI assistance
 
