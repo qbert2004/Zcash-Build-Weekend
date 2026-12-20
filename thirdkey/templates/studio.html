@@ -1,0 +1,106 @@
+{% extends "app.html" %}
+{% macro show(rules) %}
+  {% for line in describe(rules) %}<p class="rule">{{ line }}</p>
+  {% else %}<p class="note">Base limits only</p>{% endfor %}
+  <details><summary>Rule JSON</summary><pre>{{ rules|tojson(indent=2) }}</pre></details>
+{% endmacro %}
+{% block title %}AI Policy Studio · ThirdKey{% endblock %}
+{% block content %}
+<div class="studio">
+  {% if request.app.state.studio_token_ready is defined %}
+  <p class="note">Wallet-free panel · {{ "Overpay key loaded. Sending uses credits." if request.app.state.studio_token_ready() else "Set OVERPAY_TOKEN in .env and refresh." }}</p>
+  {% endif %}
+  <h1>AI Policy Studio</h1>
+  <p>Overpay helps write and review rules. Payments stay local. Both roles must approve each change.</p>
+  {% if demo and has_password|length < 2 %}<p class="note">Demo roles can be played by one person until both passwords are set.</p>{% endif %}
+  <div class="policies">
+    <section>
+      <small>ACTIVE · VERSION {{ policy_version }}</small><h2>Local restrictions</h2>
+      {% for key, line in groups.items() %}
+      <div class="rule active-rule">
+        <span>{{ line }}</span>
+        {% if me == "director" and not pending %}
+        <form method="post" action="/policies/remove">
+          <input type="hidden" name="version" value="{{ policy_version }}">
+          <button class="quiet" name="rule" value="{{ key }}">Remove</button>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}<p class="note">Base limits only</p>{% endfor %}
+      <details><summary>Rule JSON</summary><pre>{{ active|tojson(indent=2) }}</pre></details>
+      <p class="note">Base limits always apply. The stricter time limit wins. A pause affects the entire key, including fees.</p>
+    </section>
+    {% if pending %}
+    <section class="proposal">
+      <small>DIRECTOR APPROVED · #{{ pending.id }}</small><h2>Proposed policy</h2>
+      {% for key, line in groups.items() if key not in pending.rules %}
+        <p class="error"><b>Remove after confirmation</b><br>{{ line }}</p>
+      {% endfor %}
+      {{ show(pending.rules) }}
+      <form method="post" action="/policies/{{ pending.id }}/resolve">
+        {% if me == "accountant" %}<button name="action" value="confirm">Confirm and activate</button>
+        {% else %}<p>Waiting for the accountant.</p>{% endif %}
+        <button class="quiet" name="action" value="reject">{{ "Reject request" if me == "accountant" else "Withdraw request" }}</button>
+        <p class="note">Cancelling this request leaves all active rules in place.</p>
+      </form>
+    </section>
+    {% endif %}
+  </div>
+  {% if me == "director" %}
+    {% if preview %}
+    <section class="proposal">
+      <small>PRIVACY PREVIEW</small><h2>Exact prompt for Overpay</h2>
+      <pre>{{ preview.query.prompt }}</pre>
+      {% if preview.query.numbers %}<p>Local only · {% for n in preview.query.numbers %}N{{ loop.index }} = {{ n }} &nbsp; {% endfor %}</p>{% endif %}
+      <form method="post" action="/policies/run">
+        <input type="hidden" name="token" value="{{ preview.token }}">
+        <button {% if request.app.state.studio_token_ready is defined and not request.app.state.studio_token_ready() %}disabled{% endif %}>Send to Overpay</button> <a href="/policies">Cancel</a>
+      </form>
+    </section>
+    {% endif %}
+    {% if draft %}
+    <section class="proposal">
+      {% if removing %}
+      <small>LOCAL CHANGE · TWO APPROVALS</small><h2>Request removal</h2>
+      <p class="error">{{ groups[removing] }}</p>
+      <p>The rule stays active until the accountant confirms. Any running pause will finish as scheduled.</p>
+      {% else %}
+      <small>OVERPAY · ADVISORY</small><h2>{{ "AI Policy Audit" if audited else "Compiler result" }}</h2>
+      {% endif %}
+      {% for note in notes %}<p class="rule">{{ note }}</p>{% endfor %}
+      {% if draft.candidate is not none %}
+        <h2>Full proposed policy</h2>{{ show(draft.candidate) }}
+        {% if not pending %}
+        <form method="post" action="/policies/propose">
+          <input type="hidden" name="token" value="{{ draft.token }}">
+          <button>Approve and send to accountant</button> <a href="/policies">Discard</a>
+        </form>
+        {% endif %}
+      {% else %}<p class="note">No draft to approve. Clarify or revise the instructions below.</p>{% endif %}
+    </section>
+    {% endif %}
+    {% if enabled and not pending %}
+    <section>
+      <h2>AI Policy Compiler</h2>
+      <p class="note">Use short English or Russian instructions. Specify night hours in UTC and use whole numbers. Only supported policy words pass. Numbers become local references. Never enter private details.</p>
+      <form method="post" action="/policies/preview">
+        <input type="hidden" name="action" value="compile">
+        <label for="instructions">Add or update restrictions</label>
+        <textarea id="instructions" name="instructions" maxlength="600" required rows="4" spellcheck="false"
+          placeholder="Require memo. One payment per recipient per day. At night from 22 to 6 UTC halve the limit.">{{ instructions|default('') }}</textarea>
+        <details><summary>Examples and supported rules</summary>
+          <p>Одному поставщику не больше 1 раза в сутки. После 2 отказов подряд пауза на 6 часов. Ночью с 22 до 6 UTC лимит вдвое ниже.</p>
+          <p>Require memo. On weekends halve the limit. New recipients first 7 days maximum 20% of daily limit.</p>
+        </details>
+        <button>Preview compiler request</button>
+      </form>
+    </section>
+    <section>
+      <h2>AI Policy Audit</h2>
+      <p>Check the active policy for conflicts. Shares rule settings, relative limits and the daily count cap. No amounts or payment records.</p>
+      <form method="post" action="/policies/preview"><button class="quiet" name="action" value="audit">Preview audit request</button></form>
+    </section>
+    {% elif not enabled %}<p>Policy AI is off. Approved restrictions remain active.</p>{% endif %}
+  {% elif not pending %}<p>No policy waiting for your approval.</p>{% endif %}
+</div>
+{% endblock %}

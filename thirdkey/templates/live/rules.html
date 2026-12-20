@@ -1,5 +1,6 @@
 {% import "parts.html" as ui %}
 <h1>Rules and fee</h1>
+<p><a href="/policies">Review active restrictions in AI Policy Studio</a></p>
 {{ ui.waiting(requests, me) }}
 <section class="card"><h2>Spending rules</h2><p class="lead">They live in the key’s code. No AI answer and no memo can raise them.</p>
   <dl><div><dt>One payment</dt><dd>up to {{ limits.per_payment_zat|zec }}</dd></div>

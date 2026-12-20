@@ -1,10 +1,11 @@
 {% import "parts.html" as ui %}
-<h1>AI analysis</h1>
-<p class="lead">AI reads the payments and tells the two people what looks strange and what to ask. It can warn, but it can never approve a payment or change a limit.</p>
-<section class="card" {% if analysing %}data-busy{% endif %} aria-live="polite"><div class="head"><h2>What AI sees</h2>
+<h1>{{ "Local analysis" if local_checks else "AI analysis" }}</h1>
+{% if local_checks %}<p class="lead">No model configured. Reports use local checks for unusual amounts, frequency and refused payments.</p>{% else %}
+<p class="lead">AI reads the payments and tells the two people what looks strange and what to ask. It can warn, but it can never approve a payment or change a limit.</p>{% endif %}
+<section class="card" {% if analysing %}data-busy{% endif %} aria-live="polite"><div class="head"><h2>{{ "Local report" if local_checks else "What AI sees" }}</h2>
   {% if analyst_on %}<form method="post" action="/analysis"><button {% if analysing or not decisions %}disabled{% endif %}>{{ "Reading the payments…" if analysing else "Analyse payments" }}</button></form>{% endif %}</div>
   {% if not analyst_on %}<p>AI is switched off in the settings. The facts below are counted by code.</p>
-  {% elif not report %}<p>{{ "No report yet." if decisions else "There are no payments to read yet." }} AI also writes one by itself after a refused payment.</p>
+  {% elif not report %}<p>{{ "No report yet." if decisions else "There are no payments to read yet." }} A report also runs automatically after a refused payment.</p>
   {% elif report.error %}<p class="no">The AI service did not answer at {{ report["at"]|when }}, so there is no report. The facts below are counted by code and do not need AI.</p>
   {% else %}<p class="summary">{{ report.summary }}</p>
   {% if not findings %}<p>Nothing strange in the last {{ report.read }} payments.</p>{% endif %}

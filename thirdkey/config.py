@@ -59,8 +59,8 @@ DEMO_SHOP = os.getenv("THIRDKEY_DEMO_SHOP", "")
 DEMO_STRANGER = os.getenv("THIRDKEY_DEMO_STRANGER", "")
 # Which Zafe member is which person: director=<id>,accountant=<id>
 DEMO_MEMBERS = dict(m.split("=", 1) for m in os.getenv("THIRDKEY_DEMO_MEMBERS", "").split(",") if "=" in m)
-# Only the exact word "off" turns the AI review off.
-# on: AI checks every payment and writes reports. reports: it only writes reports. off: no AI.
+# Overpay is reserved for Policy Studio. Payment and letter analysis stays in process.
+LOCAL_MODEL = os.getenv("THIRDKEY_LOCAL_MODEL", "").strip()
 AI_MODE = os.getenv("THIRDKEY_AI", "on").strip().lower()
 if AI_MODE not in ("on", "reports", "off"):
     raise SystemExit("THIRDKEY_AI must be on, reports or off")

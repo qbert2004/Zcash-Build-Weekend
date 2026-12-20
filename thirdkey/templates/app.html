@@ -2,7 +2,7 @@
 {% block body %}
 <aside>
   <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="28" height="28">ThirdKey</a>
-  <nav>{% for id, name in pages.items() %}<a href="/app/{{ id }}"{% if id == page %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</nav>
+  <nav>{% for id, name in pages.items() %}<a href="/app/{{ id }}"{% if id == page %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}<a href="/policies"{% if page == "policies" %} aria-current="page"{% endif %}>AI Policy Studio</a></nav>
   <div class="person"><small>You are the</small>
   {% if demo and me not in has_password %}<div class="switch">{% for role in ("director", "accountant") %}<form method="post" action="/demo/enter/{{ role }}"><button{% if role == me %} aria-pressed="true"{% endif %}>{{ role|capitalize }}</button></form>{% endfor %}</div>
   {% else %}<b>{{ me|capitalize }}</b>{% endif %}
@@ -10,7 +10,9 @@
 </aside>
 <main>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% block content %}
   <div id="live" data-src="/app/{{ page }}{{ '?show=' ~ filter if filter }}">{% include "live.html" %}</div>
   {% include ["forms/" ~ page ~ ".html"] ignore missing %}
+  {% endblock %}
 </main>
 {% endblock %}

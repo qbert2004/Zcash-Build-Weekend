@@ -1,19 +1,19 @@
 {% import "parts.html" as ui %}
 <h1>Check a letter</h1>
-<p class="lead">Limits stop a thief with a stolen key. They cannot stop a letter that talks both of you into paying the wrong address. Code compares the address and the amount on this computer. AI reads only the words, and you see them before they are sent.</p>
+<p class="lead">Limits stop a thief with a stolen key. They cannot stop a letter that talks both of you into paying the wrong address. Code compares the address and the amount on this computer. The text stays on this computer. {{ "A limited word list is available without a model." if local_checks else "An optional local model can review the masked words." }}</p>
 {% if letter %}{% set f = letter.facts %}<section class="card verdict {{ letter.level }}" aria-live="polite"><div class="head">
   <h2>{{ "The address and the amount look fine" if letter.level == "ok" and (letter.signs or letter.ai != "done") else levels[letter.level] }}</h2>
   <form method="post" action="/letters/forget"><button class="quiet">Forget the letter</button></form></div>
   <p class="summary">{{ advice(letter.level, f, letter.signs) }}</p>
   <ul class="points">{% for p in f.points %}<li class="{{ p.level }}">{{ p.text }}</li>{% endfor %}
-  {% for s in letter.signs %}<li class="{{ 'stop' if letter.level == 'stop' and s.sign != 'pressure' else 'note' if letter.level == 'ok' else 'check' }}"><b>AI:</b> {{ signs[s.sign] }} <q>{{ s.quote }}</q></li>{% endfor %}</ul>
-  {% if letter.ai == "done" and not letter.signs %}<p>AI found no signs of fraud in the words.</p>{% endif %}
+  {% for s in letter.signs %}<li class="{{ 'stop' if letter.level == 'stop' and s.sign != 'pressure' else 'note' if letter.level == 'ok' else 'check' }}"><b>{{ "Local check" if local_checks else "AI" }}</b> {{ signs[s.sign] }} <q>{{ s.quote }}</q></li>{% endfor %}</ul>
+  {% if letter.ai == "done" and not letter.signs %}<p>The check found no signs of fraud in the words.</p>{% endif %}
   {% if demo and f.pay and letter.level != "stop" %}<form method="post" action="/demo/pay"><input type="hidden" name="address" value="{{ f.pay.address }}"><input type="hidden" name="amount" value="{{ (f.pay.zat|zec).split(' ')[0] }}"><button {% if run.running %}disabled{% endif %}>Pay {{ f.pay.zat|zec }} to {{ known[f.pay.address].label }}</button></form>{% endif %}</section>
-<section class="card" {% if letter.ai == "reading" %}data-busy{% endif %} aria-live="polite"><h2>{{ {"": "This is all that AI gets", "reading": "AI is reading this", "done": "This is all that AI got", "error": "This is all that AI gets"}[letter.ai] }}</h2>
+<section class="card" {% if letter.ai == "reading" %}data-busy{% endif %} aria-live="polite"><h2>{% if local_checks %}Local text check{% else %}{{ {"": "This is all that AI gets", "reading": "AI is reading this", "done": "This is all that AI got", "error": "This is all that AI gets"}[letter.ai] }}{% endif %}</h2>
   <pre>{{ letter.masked }}</pre>
   {% if not analyst_on %}<p>AI is switched off in the settings, so nothing is sent.</p>
   {% elif letter.ai == "reading" %}<p>Reading the words…</p>
   {% elif letter.ai == "done" %}<small>Read by {{ letter.model or "the AI" }}{% if letter.cost_cents %}, cost {{ "%.4f"|format(letter.cost_cents / 100) }} USD{% endif %}. AI can be wrong, so no warning does not mean that the letter is honest.</small>
   {% else %}{% if letter.ai == "error" %}<p class="no">The AI service did not answer, so nobody has checked the words. The address and the amount were checked by code.</p>{% endif %}
   <form method="post" action="/letters/hide" class="inline"><label for="words">See something private? Hide it</label><input id="words" name="words" placeholder="Words, separated by commas" autocomplete="off" required><button class="quiet">Hide</button></form>
-  <form method="post" action="/letters/read"><button>{{ "Try again" if letter.ai == "error" else "Let AI read it" }}</button></form>{% endif %}</section>{% endif %}
+  <form method="post" action="/letters/read"><button>{{ "Try again" if letter.ai == "error" else "Check wording locally" if local_checks else "Let AI read it" }}</button></form>{% endif %}</section>{% endif %}

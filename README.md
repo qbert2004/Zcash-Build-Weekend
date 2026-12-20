@@ -25,10 +25,10 @@ It is for small companies, clubs and funds that keep ZEC together and have no se
 1. Someone proposes a payment in the vault.
 2. **Coded rules** run first: approved recipients only, plus limits per payment, per day, per week,
    per recipient and on the number of payments.
-3. **AI** then looks for what rules miss: pressure, a purpose unlike earlier payments to the same recipient, one
+3. **Optional local AI** then looks for what rules miss: pressure, a purpose unlike earlier payments to the same recipient, one
    payment split into parts. It can only turn a yes into a no.
 4. ThirdKey reserves the amount in its ledger and then signs its FROST share, or refuses with a reason.
-5. After a refusal, or when someone presses **Analyse payments**, AI reads the whole history and writes a short
+5. After a refusal, or when someone presses **Analyse payments**, ThirdKey checks the recent history and writes a short
    report for the two people: what looks strange, why, and what to ask before they approve. Code counts the facts
    for it (splitting, smaller tries after a refusal, unusual amounts), and those are shown even without AI.
 
@@ -43,7 +43,7 @@ words. On the page **Check a letter** a person pastes the letter before anyone p
 2. Code hides everything private and shows the person exactly the text that AI would get:
    `This is [recipient 1]. We have moved to a new wallet. Please send [number] ZEC to [address]`.
    The person can hide more words. Nothing is sent before they press **Let AI read it**.
-3. AI answers one narrow question: does the text say that payment details changed, ask to skip a call or an approval,
+3. A local model (or a limited phrase list without a model) answers one narrow question: does the text say that payment details changed, ask to skip a call or an approval,
    put pressure on the reader, or give orders to an AI? Each sign needs a quote that is really in the text.
 4. Code puts both together. One sign alone is not an alarm: a supplier in a hurry with the **approved** address is fine,
    because the money cannot go to a stranger. AI can add a warning but never remove one.
@@ -82,6 +82,7 @@ ThirdKey signs only if **every** line is true. The numbers are defaults and can 
 | Payments | Every decision with its reason, what became of the payment, the transaction id |
 | Recipients | Approved addresses. One person asks, the other confirms |
 | AI analysis | The AI report with the payments it is about, and the facts counted by code |
+| AI Policy Studio | Draft, audit and remove additional local restrictions with two approvals |
 | Rules and fee | Limits, AI state, paid until |
 | Activity log | Hash-chained list of every action |
 | Attack lab | Demo vault only: run ordinary payments and attacks with a button and watch each key sign or refuse |
@@ -172,11 +173,50 @@ one sign-in per host name, so to work as two people at once open `http://127.0.0
 With any other settings the first visit needs a code from the settings file, and the new payment page, the attack lab,
 the clock and the entrance without a password do not exist.
 
-`DEMO_AI` chooses what AI does in the demo: `reports` (default) reads letters and writes reports while payments go by
-the coded rules, `on` also checks every payment, `off` sends nothing to Overpay. The panel says when AI does not check
-payments, and so does every decision. The demo works without an Overpay token: the pages then say that AI did not
-answer. With `on` and no answer from AI, ThirdKey refuses every payment on purpose, except its own due fee.
+## AI Policy Studio
 
+Choose **AI Policy Studio** in the sidebar. The director previews an English or Russian compiler
+request or audits the active rules. Try `Require memo. On weekends halve the limit.`
+or `После 2 отказов подряд заблокируй ключ на 6 часов.` Review the exact prompt before
+sending it to Overpay. Questions, unsupported fields and invalid replies never activate a draft.
+
+Compare the full draft with the active version, approve it as director, then confirm it as
+accountant in another session. Removing a rule follows the same flow without calling Overpay.
+Withdraw cancels a pending request. Both roles can be simulated in a passwordless demo.
+Version checks prevent reusing stale drafts. The SQLite table is created automatically.
+Policy changes are recorded in the existing activity log.
+
+Base limits always apply. Additional restrictions support a memo on each output, distinct proposals
+per address over rolling 24 hours, nighttime and weekend UTC multipliers (strictest wins),
+a rolling daily cap for newly active recipients, and a key-wide pause after consecutive refusals.
+A pause covers fees. New refusals during the pause do not extend it. Policy updates clear the
+streak and preserve an existing pause. Reserved payments are checked again before signing.
+
+For a separate wallet-free preview run `python scripts/studio_local.py` and open
+`http://127.0.0.1:8011/start`. This development launcher uses its own database in
+`demo-data/studio-preview.sqlite` and public first-use codes `director-demo` and `accountant-demo`.
+Create separate passwords before adding credits. Use only on a trusted computer.
+Save `OVERPAY_TOKEN` in this worktree's ignored `.env`. The preview reloads the token on each request.
+The normal vault launcher uses the team's original first-use codes and Zafe setup.
+
+### Private processing modes
+
+Set `THIRDKEY_AI` in your environment or choose `DEMO_AI` for the vault demo.
+
+- `reports` (demo and sample settings) leaves signing to local rules. With no model, the application
+  generates reports from counted facts and checks masked letter text against a limited phrase list.
+  These checks can miss context. They do not reproduce the previous model's accuracy.
+- `on` (the vault default if unset) additionally requires local model approval of ordinary payments.
+  A missing model or invalid answer means no automated signature. The exact due fee still uses local rules.
+- `off` disables model calls and remote drafts/audits. Approved restrictions remain in force.
+
+For the team's full language-model reports, letter checks and optional payment review, install the
+optional `llama-cpp-python` dependency and set `THIRDKEY_LOCAL_MODEL` to a trusted local GGUF chat model.
+It runs in process. Weights are not bundled or downloaded. Model failure never triggers remote inference.
+
+### Historical measurements on synthetic data
+
+The following results describe the team's earlier Overpay evaluation, not the accuracy of local processing.
 `scripts/eval_ai.py` measures AI on 16 labelled letters, 12 payments and 4 histories, with real Overpay credits.
 `scripts/eval_ai.py code` runs the letters without AI. We ran the whole set three times on
 20 December 2026, on two computers, with `deepseek/deepseek-v4.1-flash`, names and amounts hidden as in real use:
@@ -198,28 +238,18 @@ locked, so now code alone decides about a fee that is due.
 
 ## Overpay
 
-ThirdKey buys AI from the [Overpay inference API](https://overpay.com/docs/services/inference) through one client,
-`thirdkey/overpay_client.py`. It tries two backup models if the first one fails.
-
-| Where | What the AI does | If Overpay does not answer |
-|---|---|---|
-| `thirdkey/letters.py` | Finds signs of fraud in the words of a letter. It can only add a warning | Address and amount are still checked by code. The page says that nobody checked the words |
-| `thirdkey/reviewer.py` | Second look at a payment that passed every rule. It can only refuse | No signature, the two people decide |
-| `thirdkey/analyst.py` | Reads the payment history and reports what looks strange. It cannot pay or change rules | The page shows the facts counted by code and says that the AI did not answer |
-
-On 20 December 2026 ThirdKey got real paid answers through this client for the checks under [Run it](#run-it). For most
-of that day Overpay rejected every order, see [Limitations](#limitations).
+Only explicit policy compiler and policy audit requests from the director use Overpay in this application.
+The vault uses the existing client with backup models. The wallet-free preview sends one order per click.
+Overpay errors leave the active policy intact. The separate evaluation script uses synthetic examples only.
 
 ## Privacy and security
 
-- **Overpay and the model behind it are third parties, so they do not get the company's secrets.**
-  `thirdkey/masking.py` works before every ThirdKey request. Addresses, emails, links and all numbers are cut.
-  Approved recipients become `recipient 1`, amounts become shares of the daily limit, and the limit is not told.
-  A capitalised word is hidden unless it is on a list of ordinary words, so an unknown name is hidden too. Add your
-  own words in `THIRDKEY_PRIVATE_WORDS`. The real names are put back into the answer on this computer.
-- What AI still learns: the ordinary words of a letter or a memo, and when payments happened, how often, and how big
-  they are compared to each other. A name written in small letters is not recognised. For letters the person sees the
-  text first and can hide more.
+- The compiler allows a restricted vocabulary, blocks configured private terms, and replaces digit sequences
+  with placeholders before sending. Do not type sensitive information. Instructions still reveal policy intent.
+- The audit shares validated rule settings, count limits and rounded ratios relative to the daily cap.
+  Neither prompt builder receives the payment ledger, vault addresses, balances, letters or transaction memos.
+- The local model still receives masked text and relative values. Company terms can be set in
+  `THIRDKEY_PRIVATE_WORDS`. Check the rules and proposed values before approving.
 - A pasted letter is kept in memory only. The database gets the result and the unknown addresses, not the text.
 - When AI checks payments, no answer means no signature, and the two people decide. The only exception is the key's
   own fee while it is due: exactly the set amount to the set address. `THIRDKEY_AI=reports` and `THIRDKEY_AI=off` are
@@ -247,7 +277,7 @@ of that day Overpay rejected every order, see [Limitations](#limitations).
 - **The AI is measured only on our own small set of examples**, see [Run it](#run-it). It can be wrong in both
   directions, and the same payment can get a different answer next time. One live report also called an ordinary
   invoice unusual. A real company would have to measure it on its own history first.
-- **The AI depends on one service.** On 20 December 2026 Overpay rejected our orders with `upstream_unavailable` for
+- **Historical Overpay availability.** On 20 December 2026 Overpay rejected our orders with `upstream_unavailable` for
   hours, on models from eight vendors, and charged nothing. It worked again at 20:28 Astana time. During that time
   ThirdKey refused payments that needed an AI check, and the pages said that the AI did not answer.
 - Experimental and unaudited, like the Zafe code under it. Tested on regtest only. Do not use real funds.
@@ -269,12 +299,9 @@ of that day Overpay rejected every order, see [Limitations](#limitations).
 ## Business model
 
 A company pays a monthly fee in ZEC for a hosted third key (0.05 ZEC for 30 days in the demo, both are
-settings). The running cost is mostly AI. Payment checks run only on payments that already passed every rule.
-Reports also run after a refusal, and a letter is read when a person asks for it. All are capped per day. Overpay reports the charge for
-each answer and ThirdKey stores it with the decision. On 20 December we paid on average $0.0002 for a payment check
-(24 checks), up to $0.0008 for a letter (2 letters) and up to $0.0056 for a report (3 reports). At these prices a vault
-with 5 payment checks, 2 letters and 1 report every day costs about $0.25 in 30 days. Hosting and support are not
-counted, so the fee is an example and not a calculated price.
+settings). Overpay charges now depend on policy compilation and audit requests.
+The earlier team's payment, letter and history inference costs do not estimate the cost of this integration.
+Hosting and local inference costs have not been measured.
 
 ## Existing work and AI assistance
 

@@ -25,6 +25,7 @@ from thirdkey.letters import LETTERS_PER_DAY, LEVELS, SIGNS, advice, samples
 from thirdkey.masking import MAX_TEXT
 from thirdkey.policy import zec
 from thirdkey.service import Service
+from thirdkey.studio import mount_studio
 from thirdkey.signer import SignerError
 from thirdkey.store import MIN_PASSWORD, PEOPLE, NotAllowed, Store
 
@@ -60,12 +61,18 @@ def sentence(event: str, data: dict) -> str:
         "recipient_removed": f"{by} removed {data.get('label', '')}",
         "unfreeze_declined": f"{by} declined to turn the key on",
         "fee_paid": f"Fee of {zec(data.get('zat', 0))} seen on the chain",
+        "local_report": "Local rules generated a payment report",
+        "local_letter": "Local rules checked the letter",
         "analysed": f"AI read the payments and found {data.get('findings', 0)} strange "
                     f"{'thing' if data.get('findings') == 1 else 'things'}",
         "letter_checked": f"{by} checked a letter: {LEVELS.get(data.get('level'), '')}",
         "letter_read": f"AI read the letter: {LEVELS.get(data.get('level'), '')}",
         "password_created": f"{by} created a password",
         "signed_in": f"{by} signed in",
+        "policy_proposed": f"{by} proposed policy #{data.get('id')}",
+        "policy_approved": f"{by} activated policy #{data.get('id')}",
+        "policy_rejected": f"{by} cancelled policy request #{data.get('id')}",
+        "policy_pause": "Consecutive refusals paused the key",
         "clock_moved": f"Demo clock moved by {data.get('hours', 0)} hours",
     }.get(event, event)
 
@@ -135,7 +142,7 @@ def replay(demo: Demo, decisions: list[dict]) -> dict:
 
 
 def create_app(store: Store, service: Service, codes: dict[str, str], poll_seconds: float = 0,
-               demo: Demo | None = None) -> FastAPI:
+               demo: Demo | None = None, *, policy_infer=None) -> FastAPI:
     sessions: dict[str, tuple[str, float]] = {}
     guess = asyncio.Lock()
     jobs: set[asyncio.Task] = set()
@@ -241,8 +248,9 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
                  for f in service.facts()] if page == "analysis" else []
         return templates.TemplateResponse(request, "live.html" if part else "app.html", {
             **data, "report": report, "findings": findings, "facts": facts,
-            "analysing": service.analysing, "analyst_on": service.analyst is not None, "me": who(request), "page": page, "pages": pages, "error": error,
+            "analysing": service.analysing, "analyst_on": service.can_analyse, "local_checks": service.local_checks, "me": who(request), "page": page, "pages": pages, "error": error,
             "limits": store.limits, "fee": store.fee, "cooldown_hours": round(store.cooldown / 3600),
+            "missing_model": service.missing_model,
             "signer_ok": live["ok"], "balance": live["balance"], "ai_on": service.infer is not None,
             "audit_ok": store.audit_intact(), "now": store.now(),
             "days_ahead": round((store.now() - time.time()) / 86_400),
@@ -272,9 +280,11 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
             "has_password": [p for p in PEOPLE if store.has_password(p)]}, status_code=status)
 
     def sign_in(request: Request, role: str) -> RedirectResponse:
+        previews.pop(request.cookies.get(COOKIE, ""), None)
         sessions.pop(request.cookies.get(COOKIE, ""), None)
         response, now = back(request), time.monotonic()
         for old in [t for t, (_, until) in sessions.items() if until <= now]:
+            previews.pop(old, None)
             del sessions[old]
         token = secrets.token_urlsafe(32)
         sessions[token] = role, now + SESSION_SECONDS
@@ -324,11 +334,13 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
         except NotAllowed as e:
             return door(request, str(e), person, new=not store.has_password(person), status=400)
         for old in [t for t, (role, _) in sessions.items() if role == person]:
+            previews.pop(old, None)
             del sessions[old]  # whoever was in without a password is out
         return sign_in(request, person)
 
     @app.post("/logout")
     def logout(request: Request):
+        previews.pop(request.cookies.get(COOKIE, ""), None)
         sessions.pop(request.cookies.get(COOKIE, ""), None)
         return RedirectResponse("/", 303)
 
@@ -398,7 +410,7 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
     @app.post("/letters/read")
     async def read_letter(request: Request):
         def change(me: str) -> None:
-            if not service.analyst:
+            if not service.can_analyse:
                 raise NotAllowed("AI is switched off in the settings")
             letter_of(me)
             if store.letters_today() >= LETTERS_PER_DAY:
@@ -416,7 +428,7 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
     @app.post("/analysis")
     async def analyse(request: Request):
         def change(me: str) -> None:
-            if not service.analyst:
+            if not service.can_analyse:
                 raise NotAllowed("AI is switched off in the settings")
             if service.analysing:
                 return  # a second press while it reads is not a mistake
@@ -477,4 +489,5 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
                 started(demo.answer(me, proposal_id, "cancel" if word == "decline" and d["author"] == me else word))
             return act(request, change)
 
+    previews = mount_studio(app, templates, store, who, COOKIE, policy_infer, pages, demo, service.private)
     return app
