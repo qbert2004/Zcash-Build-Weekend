@@ -10,6 +10,7 @@ if len(sys.argv) > 1 and not load_dotenv(sys.argv[1], override=True):
 
 from app.overpay_client import infer_with_backup
 from thirdkey import config
+from thirdkey.demo import Demo
 from thirdkey.service import Service
 from thirdkey.signer import ZafeSigner
 from thirdkey.store import Store
@@ -17,4 +18,8 @@ from thirdkey.web import create_app
 
 store = Store(config.DB_PATH, config.limits(), config.COOLDOWN_SECONDS, config.fee())
 service = Service(store, ZafeSigner(config.zafe_command()), infer_with_backup if config.AI_ON else None)
-uvicorn.run(create_app(store, service, config.codes(), config.POLL_SECONDS), host="127.0.0.1", port=8010)
+command = config.demo_command()
+demo = Demo(command, config.DEMO_SHOP) if command else None
+print("ThirdKey is at http://127.0.0.1:8010", flush=True)
+uvicorn.run(create_app(store, service, config.codes(), config.POLL_SECONDS, demo),
+            host="127.0.0.1", port=8010, log_level="warning")

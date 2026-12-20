@@ -1,0 +1,10 @@
+<section class="state {{ 'frozen' if frozen else 'armed' }}">
+  <div><b>{{ "Key frozen" if frozen else "Key is on" }}</b>
+  <span>{% if frozen %}Nothing is signed until both people agree.{% elif fee and paid_until <= now %}Waiting for its fee, so it signs nothing else.{% else %}Signs payments that pass every rule.{% endif %}
+  {% if not ai_on %}AI review is off, only the coded rules decide.{% endif %}</span>
+  {% if signer_ok == False %}<strong>The vault is not answering, so nothing is being signed.</strong>{% endif %}
+  {% if not audit_ok %}<strong>The activity log has been changed by hand.</strong>{% endif %}</div>
+  {% if frozen %}<form method="post" action="/unfreeze"><button>Ask to turn on</button></form>
+  {% else %}<form method="post" action="/freeze"><button class="stop">Freeze now</button></form>{% endif %}
+</section>
+{% include "live/" ~ page ~ ".html" %}

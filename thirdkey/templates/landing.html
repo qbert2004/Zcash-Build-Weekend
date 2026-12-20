@@ -1,0 +1,43 @@
+{% extends "layout.html" %}{% block title %}ThirdKey: a third signature for your Zcash treasury{% endblock %}{% block kind %}public{% endblock %}
+{% block body %}
+<header class="bar"><a class="brand" href="/"><img src="/static/icon.svg" alt="" width="28" height="28">ThirdKey</a>
+  <nav><a href="#how">How it works</a><a href="#attacks">Attacks</a>{% if fee %}<a href="#price">Price</a>{% endif %}
+  <a class="button small" href="{{ '/app/overview' if me else '/login' }}">Open the treasury</a></nav></header>
+<section class="hero"><div>
+  <h1>Two people <br>can be rushed. <br>The third key can’t.</h1>
+  <p>ThirdKey holds one of three keys to your Zcash treasury. It signs everyday payments that pass your rules, and refuses the rest.</p>
+  <p class="actions">{% if demo %}<a class="button" href="{{ '/app/demo' if me else '/login?demo' }}">Try to rob the test vault</a>{% else %}<a class="button" href="/login">Open the treasury</a>{% endif %}
+  <a class="plain" href="#how">See how it works</a></p></div>
+  <div class="vault" data-vault>
+    <p>Any two keys open the vault. Pick two.</p>
+    <div class="plate">
+      <button type="button" aria-pressed="false" data-key="d"><svg aria-hidden="true"><use href="#key"/></svg>Director</button>
+      <button type="button" aria-pressed="true" data-key="a"><svg aria-hidden="true"><use href="#key"/></svg>Accountant</button>
+      <button type="button" aria-pressed="true" data-key="t"><svg aria-hidden="true"><use href="#key"/></svg>ThirdKey</button>
+    </div>
+    <p class="answer" role="status">Opens for payments that pass every rule. The director does not have to wait by the phone.</p>
+  </div>
+</section>
+<section class="wrap" id="how"><h2>What happens to a payment</h2>
+  <ol class="flow">
+    <li><h3>Someone proposes it</h3><p>The accountant signs first. One signature cannot move anything.</p></li>
+    <li><h3>Coded rules check it</h3><p>Approved recipients only. Limits per payment, day, week and recipient.</p></li>
+    <li><h3>AI looks for pressure and tricks</h3><p>It can only turn a yes into a no. It never sees an address.</p></li>
+    <li><h3>ThirdKey signs or refuses</h3><p>The amount is counted before the signature, so parts add up.</p></li>
+  </ol></section>
+<section class="wrap" id="attacks"><h2>What a thief gets with the accountant’s laptop</h2>
+  <p class="lead">Results from our own test on a local Zcash network, with a stand-in AI that calls every payment clean.</p>
+  <table><thead><tr><th>The thief tries</th><th>What happens</th></tr></thead><tbody>
+    <tr><td>0.01 ZEC to a new address</td><td><b class="no">Refused</b>Nothing sent</td></tr>
+    <tr><td>Five small payments of 0.4 ZEC to an approved address</td><td><b class="no">Stopped</b>Two went out, then the daily limit held</td></tr>
+    <tr><td>A payment after someone pressed Freeze</td><td><b class="no">Refused</b>Nothing sent</td></tr>
+    <tr><td>Approving a new recipient alone</td><td><b class="no">Refused</b>The other person must confirm</td></tr>
+  </tbody></table></section>
+<section class="wrap two"><div><h2>It can’t take your money</h2><p>One key out of three spends nothing, and that includes ThirdKey’s own.</p></div>
+  <div><h2>It can’t lock you out</h2><p>Director and accountant together can always pay, with the key frozen, unpaid or offline.</p></div>
+  <div><h2>It stays private</h2><p>Payments are shielded. The chain shows one ordinary signature and no sign of a vault.</p></div></section>
+{% if fee %}<section class="wrap price" id="price"><div><h2>{{ fee.zat|zec }} for {{ fee.days }} days</h2>
+  <p>The vault pays from its own shielded balance. ThirdKey sees the payment on the chain and keeps working. No card, no account, no invoice.</p></div>
+  <a class="button" href="{{ '/app/rules' if me else '/login?rules' }}">See the fee</a></section>{% endif %}
+<footer class="wrap"><p>Prototype for Zcash Build Weekend 2026. Not audited, for test networks only.</p><a href="https://github.com/qbert2004/Zcash-Build-Weekend">Source code</a></footer>
+{% endblock %}

@@ -1,0 +1,7 @@
+<section class="card"><h2>Try your own payment</h2><p class="lead">It is sent from the accountant’s device, as a thief would do it.</p>
+  <form method="post" action="/demo/pay" class="fields wide">
+    <div><label for="to">To</label><input id="to" name="address" value="{{ demo.shop }}" spellcheck="false" autocomplete="off" required></div>
+    <div><label for="amount">Amount, ZEC</label><input id="amount" name="amount" inputmode="decimal" placeholder="0.25" required></div>
+    <div><label for="memo">Memo</label><input id="memo" name="memo" maxlength="120" placeholder="What is it for?"></div>
+    <button>Send for signing</button>
+  </form></section>

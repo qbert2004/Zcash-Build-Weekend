@@ -1,0 +1,17 @@
+{% macro payment(d) %}<li class="{{ d.verdict }}">
+  <span class="stamp">{{ {"signed": "Signed", "refused": "Refused", "reserved": "Signing"}[d.verdict] }}</span>
+  <div><b>{{ d.total_zat|zec }}</b> to {% for p in d.payments %}{{ p.label or (p.address|short) }}{{ ", " if not loop.last }}{% endfor %}
+    {% set memo = d.payments|map(attribute="memo")|select|join("; ") %}{% if memo %}<p class="memo">{{ memo }}</p>{% endif %}
+    {% for r in d.reasons %}<p class="why">{{ r }}</p>{% endfor %}
+    {% if d.verdict == "signed" and d.ai.reason %}<p class="why">AI: {{ d.ai.reason }}</p>{% endif %}
+    {% if d.verdict == "signed" and d.ai.off %}<p class="note">Signed by rules only, without AI review.</p>{% endif %}
+    {% if d.verdict == "refused" and (not d.outcome or d.outcome[1].startswith("Waiting")) %}<p class="note">The two people can still approve it together.</p>{% endif %}
+    {% if d.txid %}<code title="{{ d.txid }}">Transaction {{ d.txid|short }}</code>{% endif %}</div>
+  <div class="end">{% if d.outcome %}<span class="chip {{ d.outcome[0] }}">{{ d.outcome[1] }}</span>{% endif %}<time>{{ d["at"]|when }}</time></div></li>{% endmacro %}
+{% macro waiting(requests, me) %}{% if requests %}<section class="card ask"><h2>Waiting for the second person</h2><ul>
+  {% for r in requests %}<li><div><b>{{ r.label if r.kind == "recipient" else "Turn the key on" }}</b>
+  <small>asked by the {{ r.asked_by }}</small>{% if r.address %}<code>{{ r.address }}</code>{% endif %}</div>
+  {% if r.asked_by != me %}<form method="post" action="/requests/{{ r.id }}/confirm"><button>Confirm</button></form>
+  {% else %}<small>The other key holder must confirm</small>{% endif %}</li>{% endfor %}</ul></section>{% endif %}{% endmacro %}
+{% macro meter(name, used, cap) %}<div class="meter"><span>{{ name }}</span><b>{{ used|zec }}</b>
+  <progress max="{{ cap }}" value="{{ used }}" aria-label="{{ name }}"></progress><small>of {{ cap|zec }}</small></div>{% endmacro %}

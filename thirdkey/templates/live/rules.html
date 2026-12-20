@@ -1,0 +1,16 @@
+{% import "parts.html" as ui %}
+<h1>Rules and fee</h1>
+{{ ui.waiting(requests, me) }}
+<section class="card"><h2>Spending rules</h2><p class="lead">They live in the key’s code. No AI answer and no memo can raise them.</p>
+  <dl><div><dt>One payment</dt><dd>up to {{ limits.per_payment_zat|zec }}</dd></div>
+  <div><dt>All payments in 24 hours</dt><dd>up to {{ limits.daily_zat|zec }}</dd></div>
+  <div><dt>One recipient in 24 hours</dt><dd>up to {{ limits.payee_daily_zat|zec }}</dd></div>
+  <div><dt>All payments in 7 days</dt><dd>up to {{ limits.weekly_zat|zec }}</dd></div>
+  <div><dt>Number of payments in 24 hours</dt><dd>up to {{ limits.payments_per_day }}</dd></div>
+  <div><dt>New recipient</dt><dd>both people, then {{ cooldown_hours }} hours</dd></div>
+  <div><dt>AI review</dt><dd>{{ "on, can only refuse" if ai_on else "off" }}</dd></div></dl></section>
+{% if fee %}<section class="card fee"><h2>Fee for the key</h2>
+  <p>{% if paid_until > now %}<span class="chip paid">Paid until {{ paid_until|when }}</span>{% else %}<span class="chip due">Due now</span> Until it is paid, the key signs nothing else. The two people can still pay together.{% endif %}</p>
+  <p>{{ fee.zat|zec }} for {{ fee.days }} days, to this address:</p><code>{{ fee.address }}</code>
+  {% if fee.address not in known and fee.address not in asked %}
+  <form method="post" action="/recipients"><input type="hidden" name="address" value="{{ fee.address }}"><input type="hidden" name="label" value="ThirdKey fee"><button>Ask to approve this address</button></form>{% endif %}</section>{% endif %}

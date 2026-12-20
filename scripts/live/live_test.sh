@@ -2,6 +2,7 @@
 # ThirdKey against real Zafe members and a real local Zcash chain.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+start_vault
 key add "$GOOD" "Print shop"; key add "$LIVE_FEE" "ThirdKey fee"; m director sync
 
 step "1. The key is not paid for: it refuses 0.6 ZEC and signs only its own fee, 0.05 ZEC"

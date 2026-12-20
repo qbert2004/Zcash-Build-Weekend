@@ -1,4 +1,4 @@
-const board = document.getElementById("board");
+const live = document.getElementById("live");
 let shown = null;
 let pressing = false;
 addEventListener("pointerdown", () => { pressing = true; });
@@ -6,15 +6,46 @@ addEventListener("pointerup", () => { setTimeout(() => { pressing = false; }, 30
 addEventListener("pointercancel", () => { pressing = false; });
 
 // Redraw only on a real change, so a button never moves under the pointer.
-setInterval(async () => {
-  if (document.hidden) return;
-  try {
-    const r = await fetch("/board");
-    if (r.status === 401) return location.reload();
-    if (!r.ok) return;
-    const html = await r.text();
-    if (pressing || board.contains(document.activeElement)) return;
-    if (shown !== null && html !== shown) board.innerHTML = html;
-    shown = html;
-  } catch {}
-}, 3000);
+async function refresh() {
+  if (!document.hidden) {
+    try {
+      const r = await fetch(live.dataset.src, { headers: { "X-Part": "1" } });
+      if (r.status === 401) return location.assign("/login");
+      if (r.ok) {
+        const html = await r.text();
+        if (!pressing && html !== shown) {
+          if (shown !== null) live.innerHTML = html;
+          shown = html;
+          const steps = live.querySelector(".steps");
+          if (steps) steps.scrollTop = steps.scrollHeight;
+        }
+      }
+    } catch {}
+  }
+  setTimeout(refresh, live.querySelector("[data-busy]") ? 700 : 2500);
+}
+if (live) refresh();
+
+// Public page: which two keys open the vault.
+const vault = document.querySelector("[data-vault]");
+if (vault) {
+  const answers = {
+    "": "Closed.",
+    d: "Closed. One key spends nothing.",
+    a: "Closed. One key spends nothing, even in a thief’s hands.",
+    t: "Closed. ThirdKey cannot spend alone.",
+    da: "Opens for any payment. ThirdKey cannot stop the two people.",
+    dt: "Opens for payments that pass every rule.",
+    at: "Opens for payments that pass every rule. The director does not have to wait by the phone.",
+  };
+  const keys = [...vault.querySelectorAll("[data-key]")];
+  let order = ["a", "t"];
+  for (const key of keys) {
+    key.addEventListener("click", () => {
+      const id = key.dataset.key;
+      order = order.includes(id) ? order.filter((k) => k !== id) : [...order, id].slice(-2);
+      for (const k of keys) k.setAttribute("aria-pressed", order.includes(k.dataset.key));
+      vault.querySelector(".answer").textContent = answers[["d", "a", "t"].filter((k) => order.includes(k)).join("")];
+    });
+  }
+}

@@ -43,6 +43,11 @@ def codes() -> dict[str, str]:
     return found
 
 
+def demo_command() -> list[str]:
+    """Set only by scripts/live/demo.sh. It also turns on sign-in without a code."""
+    return shlex.split(os.getenv("THIRDKEY_DEMO", ""))
+
+
 def zafe_command() -> list[str]:
     command = os.getenv("THIRDKEY_ZAFE", "")
     if not command:
@@ -50,6 +55,7 @@ def zafe_command() -> list[str]:
     return shlex.split(command)
 
 
+DEMO_SHOP = os.getenv("THIRDKEY_DEMO_SHOP", "")
 # Only the exact word "off" turns the AI review off.
 AI_ON = os.getenv("THIRDKEY_AI", "on").strip().lower() != "off"
 DB_PATH = os.getenv("THIRDKEY_DB", "thirdkey.sqlite")

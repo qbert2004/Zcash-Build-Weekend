@@ -1,0 +1,6 @@
+<h1>Activity log</h1>
+<p class="lead">Every entry carries the fingerprint of the one before it, so a later edit breaks the chain.
+  <span class="chip {{ 'paid' if audit_ok else 'due' }}">{{ "Chain is intact" if audit_ok else "Chain is broken" }}</span></p>
+<section class="card"><table class="log"><thead><tr><th>No.</th><th>What happened</th><th>Time</th><th>Fingerprint</th></tr></thead><tbody>
+  {% for e in log %}<tr><td>{{ e.seq }}</td><td>{{ e.text }}</td><td><time>{{ e["at"]|when }}</time></td><td><code>{{ e.hash[:12] }}</code></td></tr>{% endfor %}
+  </tbody></table>{% if not log %}<p class="note">Nothing has happened yet.</p>{% endif %}</section>

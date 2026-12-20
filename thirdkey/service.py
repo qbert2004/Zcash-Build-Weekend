@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from typing import Any, Awaitable, Callable, Protocol
 
 from thirdkey.policy import Proposal
@@ -45,7 +44,7 @@ class Service:
             concerns, ai = [], {} if self.infer else {"off": True}
             if self.infer and not self.store.check(proposal):
                 concerns, ai = await review(
-                    proposal, self.store.snapshot(), time.time(), self.infer)
+                    proposal, self.store.snapshot(), self.store.now(), self.infer)
             verdict = self.store.decide(proposal, concerns, ai)
             if verdict == "refused":
                 await asyncio.to_thread(self.signer.refuse, proposal.id)
