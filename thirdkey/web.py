@@ -134,6 +134,11 @@ def replay(demo: Demo, decisions: list[dict]) -> dict:
             "manual": demo.manual, "waiting": waiting, "paid": paid, "blocked": blocked, "failed": any(k == "fail" for k, _ in steps)}
 
 
+def cookie(request: Request) -> str:
+    """Browsers send a cookie to every port of a computer, so two vaults side by side need different names."""
+    return f"{COOKIE}_{request.url.port or 80}"
+
+
 def create_app(store: Store, service: Service, codes: dict[str, str], poll_seconds: float = 0,
                demo: Demo | None = None) -> FastAPI:
     sessions: dict[str, tuple[str, float]] = {}
@@ -197,10 +202,10 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
     templates.env.globals["version"] = max(int(f.stat().st_mtime) for f in (HERE / "static").iterdir())
     templates.env.filters["when"] = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%d %b, %H:%M UTC")
     templates.env.filters["short"] = lambda a: a if len(a) < 24 else f"{a[:12]}…{a[-8:]}"
-    pages = {k: v for k, v in PAGES.items() if demo or k not in ("pay", "demo")}
+    pages = {k: v for k, v in PAGES.items() if (k != "pay" or demo) and (k != "demo" or (demo and demo.lab))}
 
     def who(request: Request) -> str | None:
-        role, until = sessions.get(request.cookies.get(COOKIE, ""), (None, 0.0))
+        role, until = sessions.get(request.cookies.get(cookie(request), ""), (None, 0.0))
         return role if time.monotonic() < until else None
 
     def current(request: Request) -> str:
@@ -272,13 +277,13 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
             "has_password": [p for p in PEOPLE if store.has_password(p)]}, status_code=status)
 
     def sign_in(request: Request, role: str) -> RedirectResponse:
-        sessions.pop(request.cookies.get(COOKIE, ""), None)
+        sessions.pop(request.cookies.get(cookie(request), ""), None)
         response, now = back(request), time.monotonic()
         for old in [t for t, (_, until) in sessions.items() if until <= now]:
             del sessions[old]
         token = secrets.token_urlsafe(32)
         sessions[token] = role, now + SESSION_SECONDS
-        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
+        response.set_cookie(cookie(request), token, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
         return response
 
     @app.get("/", response_class=HTMLResponse)
@@ -329,7 +334,7 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
 
     @app.post("/logout")
     def logout(request: Request):
-        sessions.pop(request.cookies.get(COOKIE, ""), None)
+        sessions.pop(request.cookies.get(cookie(request), ""), None)
         return RedirectResponse("/", 303)
 
     @app.get("/app")

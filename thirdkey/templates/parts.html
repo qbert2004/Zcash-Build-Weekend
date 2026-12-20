@@ -1,7 +1,8 @@
-{% macro payment(d) %}<li class="{{ d.verdict }}">
-  <span class="stamp">{{ {"signed": "Signed", "refused": "Refused", "reserved": "Signing"}[d.verdict] }}</span>
+{% macro payment(d) %}{% set over = d.verdict == "refused" and d.outcome and d.outcome[0] == "paid" %}<li class="{{ "overruled" if over else d.verdict }}">
+  <span class="stamp">{{ "Paid" if over else {"signed": "Signed", "refused": "Refused", "reserved": "Signing"}[d.verdict] }}</span>
   <div><b>{{ d.total_zat|zec }}</b> to {% for p in d.payments %}{{ p.label or (p.address|short) }}{{ ", " if not loop.last }}{% endfor %}
     {% set memo = d.payments|map(attribute="memo")|select|join("; ") %}{% if memo %}<p class="memo">{{ memo }}</p>{% endif %}
+    {% if over %}<p>ThirdKey refused, then director and accountant both signed.</p>{% endif %}
     {% for r in d.reasons %}<p class="why">{{ r }}</p>{% endfor %}
     {% if d.verdict == "signed" and d.ai.reason %}<p class="why">AI: {{ d.ai.reason }}</p>{% endif %}
     {% if d.verdict == "signed" and d.ai.off %}<p class="note">Signed by rules only, without AI review.</p>{% endif %}

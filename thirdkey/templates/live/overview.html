@@ -7,6 +7,6 @@
 {{ ui.waiting(requests, me) }}
 {% if demo %}{{ ui.approvals(open, me, run.running) }}{% endif %}
 <section class="card"><h2>Latest payments</h2>
-  {% if not decisions %}<p class="note">No payments yet. {% if demo %}Set up the vault in the <a href="/app/demo">Attack lab</a> first.{% else %}Propose one in Zafe and it will appear here.{% endif %}</p>{% endif %}
+  {% if not decisions %}<p class="note">No payments yet. {% if demo and demo.lab is not false %}Set up the vault in the <a href="/app/demo">Attack lab</a> first.{% elif demo %}Approve a recipient first, then make a <a href="/app/pay">payment</a>.{% else %}Propose one in Zafe and it will appear here.{% endif %}</p>{% endif %}
   <ol class="decisions">{% for d in decisions[:5] %}{{ ui.payment(d) }}{% endfor %}</ol>
   {% if decisions|length > 5 %}<p><a href="/app/payments">All {{ decisions|length }} payments</a></p>{% endif %}</section>

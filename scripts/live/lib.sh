@@ -22,7 +22,19 @@ settle() {
   [[ -n "${PANEL_RUNS:-}" ]] || m bot sync >/dev/null
 }
 # Zafe reuses notes of a closed payment 10 blocks after they move, 30 under NU7 as on this chain.
-mine() { "$THS" --name "$ZAFE_REGTEST_NAME" mine 32 >/dev/null; settle; }
+mine() {
+  if [[ "${ZAFE_NETWORK:-regtest}" == test ]]; then in_block "$P"; return; fi
+  "$THS" --name "$ZAFE_REGTEST_NAME" mine 32 >/dev/null; settle
+}
+# On the public testnet nobody mines for us, a block comes about every 25 seconds.
+in_block() {
+  for _ in $(seq 60); do
+    m director sync >/dev/null 2>&1 || true
+    m director proposals --json 2>/dev/null | python3 -c 'import json,sys; sys.exit(not any(p["id"] == sys.argv[1] and p["mined_height"] for p in json.load(sys.stdin)))' "$1" && { m accountant sync >/dev/null; return 0; }
+    sleep 5
+  done
+  return 1
+}
 # Every proposal uses up nonces that each member prepared in advance. The Zafe app refills them, here we ask.
 refill() { m director pool >/dev/null & local d=$!; m accountant pool >/dev/null & wait $d $!; }
 propose() { refill; m "$1" propose --to "$2" --amount "$3" --memo "$4" | awk '{print $2}'; }

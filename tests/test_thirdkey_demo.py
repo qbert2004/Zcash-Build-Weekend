@@ -291,3 +291,31 @@ def test_payment_larger_than_the_vault_is_explained(lab):
             time.sleep(0.02)
         page = client.post("/demo/pay", data={"address": SHOP, "amount": "500"})
     assert "The vault has only 3 ZEC" in page.text and not demo.title
+
+
+def test_payment_by_two_people_is_listed_as_paid(lab):
+    store, demo, _, _ = lab
+    store.decide(Proposal(PID, "d", (Payment("evil", 5),)))
+
+    class Vault:
+        network = {PID: {"status": "Open", "signatures": 1, "txid": None, "block": None, "author": "d",
+                         "approved": ["d"], "declined": []}}
+    client = TestClient(create_app(store, Service(store, Vault(), None), CODES, demo=demo))
+    client.post("/demo/enter/director")
+    assert '<span class="stamp">Refused</span>' in client.get("/app/payments").text
+    assert "Nothing here yet" in client.get("/app/payments?show=paid").text
+    Vault.network[PID].update(status="Broadcast", signatures=2, txid="f" * 64, block=7)
+    page = client.get("/app/payments?show=paid").text
+    assert '<span class="stamp">Paid</span>' in page and "director and accountant both signed" in page
+    assert "Recipient is not on the approved list" in page
+
+
+def test_testnet_vault_has_payments_by_hand_but_no_attack_lab(lab):
+    store, _, _, _ = lab
+    demo = Demo(["true"], lab=False)
+    client = TestClient(create_app(store, Service(store, None, None), CODES, demo=demo))
+    client.post("/demo/enter/director")
+    assert client.get("/app/pay").status_code == 200 and "/app/demo" not in client.get("/app/overview").text
+    assert client.get("/app/demo").url.path == "/app/overview" and "/app/demo" not in client.get("/").text
+    assert not demo.start("fee")
+    assert not demo.wrong_network("utest1abc") and "utest1" in demo.wrong_network("u1abc")

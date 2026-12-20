@@ -11,7 +11,9 @@ zec() { awk -v z="$1" 'BEGIN { s = sprintf("%.8f", z / 1e8); sub(/0+$/, "", s); 
 create() {
   if ! P=$(propose "$@" 2> "$LIVE_WORK/err") || [[ -z "$P" ]]; then
     if grep -qE 'same notes|unreserved funds' "$LIVE_WORK/err"; then
-      say fail "An earlier open payment still holds the money. Finish or cancel it on this page or in Overview, then try again"
+      say fail "An earlier payment still holds the money. If it is open, finish or cancel it on this page. If it was just paid, wait a few blocks"
+    elif grep -q InsufficientFunds "$LIVE_WORK/err"; then
+      say fail "The vault has no free money for this yet. New coins, and the change of the last payment, can be spent after a few more blocks"
     else say fail "Zafe did not create the payment: $(tail -1 "$LIVE_WORK/err" | sed 's/^Error: //')"; fi
     exit 0
   fi
