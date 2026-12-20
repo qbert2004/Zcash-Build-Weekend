@@ -82,20 +82,18 @@ def violations(
             found.append("Recipient is not on the approved list")
         elif now < active_from[address]:
             hours = (active_from[address] - now) / 3600
-            found.append(f"Recipient is new: waiting period ends in {hours:.1f} h")
+            found.append(f"Recipient is new, {hours:.1f} hours of waiting left")
         payee_total = usage.payee_day_zat.get(address, 0) + amount
         if payee_total > limits.payee_daily_zat:
-            found.append(
-                f"Daily limit for this recipient: {zec(payee_total)} > {zec(limits.payee_daily_zat)}"
-            )
+            found.append(f"{zec(payee_total)} to this recipient in 24 hours, the limit is {zec(limits.payee_daily_zat)}")
 
     total = proposal.total_zat
     if total > limits.per_payment_zat:
-        found.append(f"Payment limit: {zec(total)} > {zec(limits.per_payment_zat)}")
+        found.append(f"{zec(total)} in one payment, the limit is {zec(limits.per_payment_zat)}")
     if usage.day_zat + total > limits.daily_zat:
-        found.append(f"Daily limit: {zec(usage.day_zat + total)} > {zec(limits.daily_zat)}")
+        found.append(f"{zec(usage.day_zat + total)} in 24 hours, the limit is {zec(limits.daily_zat)}")
     if usage.week_zat + total > limits.weekly_zat:
-        found.append(f"Weekly limit: {zec(usage.week_zat + total)} > {zec(limits.weekly_zat)}")
+        found.append(f"{zec(usage.week_zat + total)} in 7 days, the limit is {zec(limits.weekly_zat)}")
     if usage.day_count + 1 > limits.payments_per_day:
-        found.append(f"Too many payments in 24 h: limit is {limits.payments_per_day}")
+        found.append(f"Too many payments in 24 hours, the limit is {limits.payments_per_day}")
     return list(dict.fromkeys(found))

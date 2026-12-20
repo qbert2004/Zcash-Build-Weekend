@@ -19,6 +19,7 @@ class ZafeSigner:
     def __init__(self, command: list[str], timeout: float = 180):
         self.command = command
         self.timeout = timeout
+        self.network: dict[str, dict] = {}
 
     def _run(self, *args: str) -> str:
         try:
@@ -42,6 +43,12 @@ class ZafeSigner:
     def proposals(self) -> tuple[list[Proposal], list[Proposal]]:
         """Return (waiting for signatures, already sent to the network)."""
         rows = json.loads(self._run("proposals", "--json"))
+        self.network = {
+            self._checked(r["id"]): {"status": r["status"], "signatures": len(r.get("approvals", [])),
+                                     "txid": r.get("txid")}
+            for r in rows
+        }
+
         def pick(*statuses: str) -> list[Proposal]:
             return [
                 Proposal(
@@ -52,6 +59,15 @@ class ZafeSigner:
                 if r["status"] in statuses
             ]
         return pick("Open", "Approved"), pick("Broadcast")
+
+    def balance(self) -> dict[str, int]:
+        """Read the vault's balance and the chain height from the bot's own wallet."""
+        words = self._run("sync").split()
+        found = dict(zip(words[::2], words[1::2]))
+        try:
+            return {"height": int(found["height"]), "total_zat": int(found["total"])}
+        except (KeyError, ValueError) as e:
+            raise SignerError("sync: unexpected answer") from e
 
     def sign(self, proposal_id: str) -> None:
         """Safe to repeat: Zafe returns the existing signature if there is one."""

@@ -53,6 +53,19 @@ class Store:
         self.fee = fee
         with self._db() as db:
             db.executescript(SCHEMA)
+            row = db.execute("SELECT value FROM settings WHERE key='clock'").fetchone()
+        self._shift = float(row["value"]) if row else 0.0
+
+    def now(self) -> float:
+        return time.time() + self._shift
+
+    def move_clock(self, seconds: float) -> None:
+        """Demo only: let waiting periods and daily limits pass without waiting."""
+        with self._write() as db:
+            shift = self._shift + seconds
+            db.execute("INSERT OR REPLACE INTO settings VALUES('clock',?)", (str(shift),))
+            self._log(db, "clock_moved", {"hours": round(seconds / 3600)}, time.time() + shift)
+        self._shift = shift
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -128,7 +141,7 @@ class Store:
         """Extend the paid period once for every fee payment that is on the chain."""
         if not self.fee:
             return
-        now = time.time() if now is None else now
+        now = self.now() if now is None else now
         for proposal in sent:
             amount = sum(p.amount_zat for p in proposal.payments if p.address == self.fee.address)
             periods = amount // self.fee.zat
@@ -143,7 +156,7 @@ class Store:
 
     def check(self, proposal: Proposal, now: float | None = None) -> list[str]:
         with self._db() as db:
-            return self._violations(db, proposal, time.time() if now is None else now)
+            return self._violations(db, proposal, self.now() if now is None else now)
 
     def decide(
         self,
@@ -153,7 +166,7 @@ class Store:
         now: float | None = None,
     ) -> str:
         """Record the decision once. `concerns` can only turn a yes into a no."""
-        now = time.time() if now is None else now
+        now = self.now() if now is None else now
         with self._write() as db:
             known = db.execute(
                 "SELECT verdict FROM decisions WHERE proposal_id=?", (proposal.id,)
@@ -193,7 +206,7 @@ class Store:
                 (proposal_id,),
             ).rowcount
             if changed:
-                self._log(db, "signed", {"proposal": proposal_id}, time.time())
+                self._log(db, "signed", {"proposal": proposal_id}, self.now())
 
     @staticmethod
     def _person(who: str) -> None:
@@ -205,13 +218,13 @@ class Store:
         with self._write() as db:
             db.execute("INSERT OR REPLACE INTO settings VALUES('frozen','1')")
             db.execute("DELETE FROM requests WHERE kind='unfreeze' AND confirmed_by IS NULL")
-            self._log(db, "frozen", {"by": who}, time.time())
+            self._log(db, "frozen", {"by": who}, self.now())
 
     def ask(self, kind: str, who: str, address: str = "", label: str = "") -> int:
         self._person(who)
         if kind == "recipient" and not (address and label):
             raise NotAllowed("A recipient needs an address and a name")
-        now = time.time()
+        now = self.now()
         with self._write() as db:
             if address and db.execute(
                 "SELECT 1 FROM recipients WHERE address=?", (address,)
@@ -227,7 +240,7 @@ class Store:
     def confirm(self, request_id: int, who: str, now: float | None = None) -> None:
         """The second person confirms; the one who asked cannot."""
         self._person(who)
-        now = time.time() if now is None else now
+        now = self.now() if now is None else now
         with self._write() as db:
             r = db.execute(
                 "SELECT * FROM requests WHERE id=? AND confirmed_by IS NULL", (request_id,)
@@ -247,7 +260,7 @@ class Store:
             self._log(db, f"{r['kind']}_confirmed", {"id": request_id, "by": who}, now)
 
     def snapshot(self, now: float | None = None) -> dict:
-        now = time.time() if now is None else now
+        now = self.now() if now is None else now
         with self._db() as db:
             rows = lambda q, *a: [dict(r) for r in db.execute(q, a)]
             decisions = rows("SELECT * FROM decisions ORDER BY at DESC LIMIT 100")
@@ -264,6 +277,11 @@ class Store:
                 "decisions": decisions,
                 "paid_until": self._paid_until(db),
             }
+
+    def audit(self, limit: int = 200) -> list[dict]:
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM audit ORDER BY seq DESC LIMIT ?", (limit,)).fetchall()
+        return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
     def audit_intact(self) -> bool:
         prev = ""

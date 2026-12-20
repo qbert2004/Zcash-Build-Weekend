@@ -1,0 +1,8 @@
+{% import "parts.html" as ui %}
+<h1>Recipients</h1>
+<p class="lead">ThirdKey pays only these addresses. Adding one takes both people and a wait of {{ cooldown_hours }} hours.</p>
+{{ ui.waiting(requests, me) }}
+<section class="card"><h2>Approved</h2>
+  {% if not recipients %}<p class="note">None yet, so the key refuses every payment.</p>{% endif %}
+  <ul class="rows">{% for r in recipients %}<li><b>{{ r.label }}</b><code title="{{ r.address }}">{{ r.address|short }}</code>
+  <span class="chip {{ 'paid' if r.active_from <= now else 'open' }}">{{ "Active" if r.active_from <= now else "Active from " ~ (r.active_from|when) }}</span></li>{% endfor %}</ul></section>

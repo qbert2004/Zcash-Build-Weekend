@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ThirdKey</title><link rel="stylesheet" href="/static/panel.css">
+<title>{% block title %}ThirdKey{% endblock %}</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/panel.css?v={{ version }}">
 </head>
-<body>{% block body %}{% endblock %}</body>
+<body class="{% block kind %}{% endblock %}">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="key" viewBox="0 0 24 48"><path fill-rule="evenodd" d="M12 1a11 11 0 0 0-4 21.2V43l4 4 4-4v-4l-3-2.5 3-2.5v-3l-3-2.5 3-2.5v-3.8A11 11 0 0 0 12 1Zm0 6a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z"/></symbol></svg>
+{% block body %}{% endblock %}
+<script src="/static/panel.js?v={{ version }}"></script>
+</body>
 </html>

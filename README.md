@@ -30,6 +30,20 @@ ThirdKey is the third member of a 2-of-3 vault:
 Adding a recipient takes two people and starts a 24-hour wait. Either person can freeze the key at once.
 Turning it back on takes both.
 
+## The website
+
+| Page | What it is for |
+|---|---|
+| Public page | What the key does, what a thief gets, the price |
+| Overview | Shielded balance read by the key itself, how much of the limits is used, latest payments |
+| Payments | Every decision with its reason, what became of the payment, the transaction id |
+| Recipients | Approved addresses. One person asks, the other confirms |
+| Rules and fee | Limits, AI state, paid until |
+| Activity log | Hash-chained list of every action |
+| Attack lab | Demo vault only: run ordinary payments and attacks with a button and watch each key sign or refuse |
+
+**Freeze now** is on every page of the panel.
+
 ## Paid in ZEC
 
 The vault pays for its third key from its own shielded balance. ThirdKey reads the vault through its own
@@ -94,12 +108,21 @@ Then, with `ZAFE_DIR` set to that folder and `THS` to the `ths` program:
 
 ```bash
 bash scripts/live/live_test.sh      # automatic, about two minutes
-bash scripts/live/demo.sh           # interactive, then in a second terminal:
-python -m thirdkey demo-data/demo.env   # panel at http://127.0.0.1:8010
+bash scripts/live/demo.sh           # starts a vault with 20 test ZEC, then in a second terminal:
+python -m thirdkey demo-data/demo.env   # website at http://127.0.0.1:8010
 ```
 
-The demo writes both sign-in codes to `demo-data/demo.env`. Start it with `DEMO_AI=off` to use the coded
-rules only. The panel then says so, and so does every decision.
+Open the website and choose **Try to rob the test vault**. The attack lab walks through the setup, then every
+button starts a real payment on the local chain. A script presses the director's and the accountant's buttons
+in their Zafe members. The keys, signatures and shielded transactions are real. **Skip 24 hours** moves
+ThirdKey's own clock so you do not have to wait for the cooling-off period, and the move is written to the
+activity log.
+
+In a demo vault you choose a person without a code, so one viewer can play both. With any other settings the
+sign-in codes are required and the attack lab, the clock and the one-click sign-in do not exist.
+
+Start the demo with `DEMO_AI=off` to use the coded rules only. The panel then says so, and so does every
+decision.
 
 `scripts/eval_ai.py` measures the AI reviewer on 12 labelled payments with real Overpay credits.
 

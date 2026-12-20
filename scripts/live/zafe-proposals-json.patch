@@ -1,5 +1,5 @@
 diff --git a/crates/zafe-cli/src/main.rs b/crates/zafe-cli/src/main.rs
-index 6e34df6..82c3e12 100644
+index 6e34df6..005f144 100644
 --- a/crates/zafe-cli/src/main.rs
 +++ b/crates/zafe-cli/src/main.rs
 @@ -87,7 +87,10 @@ enum Command {
@@ -23,7 +23,7 @@ index 6e34df6..82c3e12 100644
              let material = home.material()?;
              let me = home.identity()?;
              let (mut chain, mut state) = node::load_state(&relay, &me, &material).await?;
-@@ -411,6 +414,29 @@ async fn main() -> Result<()> {
+@@ -411,6 +414,30 @@ async fn main() -> Result<()> {
              if let Some(s) = node::move_progress(&relay, &me, &material, &mut rng).await? {
                  print_move(&s);
              }
@@ -37,6 +37,7 @@ index 6e34df6..82c3e12 100644
 +                            "status": format!("{:?}", p.status),
 +                            "author": hex::encode(p.author),
 +                            "created_at": p.created_at,
++                            "txid": p.txid.map(|t| hex_txid(&t)),
 +                            "payments": p.payments.iter().map(|x| serde_json::json!({
 +                                "address": x.address,
 +                                "amount_zat": x.amount_zat,

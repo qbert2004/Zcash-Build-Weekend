@@ -1,0 +1,27 @@
+{% import "parts.html" as ui %}
+<h1>Attack lab</h1>
+<p class="lead">Each button runs real Zafe members and real shielded transactions on a local test network. The money is not real.</p>
+{% set shop = known.get(demo.shop) %}{% set pay = known.get(fee.address) if fee else None %}
+{% set ready = shop and shop.active_from <= now and (not fee or (pay and pay.active_from <= now)) %}
+{% if not ready or (fee and paid_until <= now) %}<section class="card setup"><h2>First, set up the vault</h2><ol>
+  {% for item, address, label in ((shop, demo.shop, "Print shop"), (pay, fee.address if fee else "", "ThirdKey fee")) if address %}
+  <li class="{{ 'done' if item }}"><span>{% if item %}{{ label }} is approved{% elif address in asked %}{{ label }}: the other person must confirm. Switch person on the left.{% else %}Approve {{ label }} as a recipient{% endif %}</span>
+  {% if not item and address not in asked %}<form method="post" action="/recipients"><input type="hidden" name="address" value="{{ address }}"><input type="hidden" name="label" value="{{ label }}"><button>Ask to approve</button></form>{% endif %}</li>{% endfor %}
+  <li class="{{ 'done' if ready }}"><span>{% if ready %}The waiting period is over{% else %}New recipients wait {{ cooldown_hours }} hours. Move the demo clock to skip it.{% endif %}</span>
+  {% if not ready and shop and (pay or not fee) %}<form method="post" action="/demo/clock"><button>Skip 24 hours</button></form>{% endif %}</li>
+  {% if fee %}<li class="{{ 'done' if paid_until > now }}"><span>{{ "The key is paid for" if paid_until > now else "Pay for the key with the first button below" }}</span></li>{% endif %}</ol></section>{% endif %}
+{{ ui.waiting(requests, me) }}
+<div class="lab"><div>
+  {% for side, name in (("team", "Ordinary work"), ("thief", "The accountant’s laptop is stolen")) %}<section class="card {{ side }}"><h2>{{ name }}</h2><ul class="rows">
+  {% for id, s in scenarios.items() if s[2] == side and (id != "fee" or fee) %}<li><div><b>{{ s[0] }}</b><p>{{ s[1] }}</p></div>
+  <form method="post" action="/demo/run/{{ id }}"><button {% if run.running %}disabled{% endif %}>{{ "Try it" if side == "thief" else "Run" }}</button></form></li>{% endfor %}</ul></section>{% endfor %}
+  </div>
+  <section class="card screen" {% if run.running %}data-busy{% endif %} aria-live="polite">
+    {% if run.title %}<h2>{{ run.title }}</h2>{% else %}<h2>Nothing is running</h2><p>Pick a scenario. You will see each key sign or refuse here.</p>{% endif %}
+    <div class="plate">{% for id, name in (("director", "Director"), ("accountant", "Accountant"), ("thirdkey", "ThirdKey")) %}{% set s = run["keys"][id] %}<span class="{{ s }}"><svg aria-hidden="true"><use href="#key"/></svg>{{ name }}<small>{{ {"yes": "signed", "no": "refused", "busy": "checking"}.get(s, "not used") }}</small></span>{% endfor %}</div>
+    {% if run.title and not run.running and not run.failed %}<p class="result {{ 'stopped' if run.blocked else 'went' }}">{% if run.blocked and run.paid %}{{ run.paid }} small payments went out, then the limit stopped the other {{ run.blocked }}.{% elif run.blocked %}Stopped. No money moved.{% elif run["keys"].thirdkey == "no" %}Paid by the two people. ThirdKey could not stop them.{% else %}Paid.{% endif %}</p>{% endif %}
+    {% if run.steps %}<ol class="steps">{% for kind, text in run.steps %}<li class="{{ kind }}">{% if kind == "paid" %}Sent to the network <code title="{{ text }}">{{ text|short }}</code>{% else %}{{ text }}{% endif %}</li>{% endfor %}</ol>{% endif %}
+    <div class="today">{{ ui.meter("Signed by ThirdKey in 24 hours", usage.day_zat, limits.daily_zat) }}
+    <form method="post" action="/demo/clock"><button class="quiet" {% if run.running %}disabled{% endif %}>Skip 24 hours</button></form></div>
+    {% if days_ahead %}<small>The demo clock is {{ days_ahead }} {{ "day" if days_ahead == 1 else "days" }} ahead, so dates in the panel are too.</small>{% endif %}
+  </section></div>
