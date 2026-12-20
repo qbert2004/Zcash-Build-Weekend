@@ -92,7 +92,8 @@ def test_refund_of_an_overpayment_from_start_to_report(till):
     [refund] = made(till, invoice_id)
     assert (refund.status, refund.txids) == ("confirmed", [payment["txid"]])
     assert "confirmed by the wallet" in till.get(f"/invoice/{invoice_id}").text
-    assert payment["txid"] in till.get(f"/receipt/{invoice_id}").text
+    receipt = till.get(f"/receipt/{invoice_id}").text
+    assert payment["txid"] in receipt and "Ask the shop to return it" not in receipt
 
     line = row(invoice_id)
     assert (line.refunded, line.to_settle, line.net_kzt) == (D("0.005"), 0, D("1000"))  # the sale stays

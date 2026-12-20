@@ -30,6 +30,9 @@ Accepting cryptocurrency payments requires merchants to manually calculate excha
 - **AI-generated receipts**: After payment confirmation, an AI generates a human-readable receipt.
 - **ZecPay earns in ZEC to pay for its AI**: the merchant buys packs of AI invoices (100 for 0.01 ZEC) through the same checkout. Each invoice parsed by AI uses one. Packs are paid to ZecPay's own wallet, not the merchant's, and the dashboard shows ZEC earned next to what was spent on AI. On testnet this is a model only: see [How ZecPay pays for its AI](#how-zecpay-pays-for-its-ai).
 - **Invoices expire**: the exchange rate is held for 15 minutes; late payments are shown to the merchant, never accepted silently.
+- **Every payment is accounted for**: the shop keeps watching an address after the sale, and tells apart paid, underpaid, overpaid and late money, with all transaction IDs.
+- **Sales report**: `/report` shows sales in KZT and ZEC for today, 7 days, 30 days or all time (Kazakhstan time), lists invoices that need attention first, and exports CSV.
+- **Refunds**: the customer can leave a shielded refund address before paying. The site checks the amount and prepares a payment link; the shop pays it from its own wallet, and the site confirms it from the blockchain. See [How refunds work](#how-refunds-work).
 - **Watch-only website**: the site works from viewing keys and cannot spend.
 
 ### How the main use case works
@@ -84,13 +87,23 @@ Accepting cryptocurrency payments requires merchants to manually calculate excha
 ### Privacy
 
 - Payment amounts and parties are shielded by Zcash when using shielded addresses.
-- **The website cannot spend.** It talks to a watch-only zecd wallet made from the merchant's viewing key (UFVK). That wallet can hand out fresh addresses and see incoming payments, but has no spending key: `sendtoaddress` fails with error -4. If the site is connected to a wallet that can spend (`getwalletinfo.private_keys_enabled` is true), it refuses to create invoices or check payments and says why.
+- **The website cannot spend.** It talks to a watch-only zecd wallet made from the merchant's viewing key (UFVK). That wallet can hand out fresh addresses and see incoming and outgoing payments, but has no spending key: `sendtoaddress` fails with error -4. If the site is connected to a wallet that can spend (`getwalletinfo.private_keys_enabled` is true), it refuses to create invoices or check payments and says why.
 - The spending wallet stays separate and is started only when the merchant wants to move funds. A leaked RPC password or a bug in the site can reveal payments, but cannot move money.
 - The app talks to zecd over localhost with a password.
+- A refund address is optional. It is stored in the shop's local database and never sent to Overpay.
 - The wallet reads the chain through a public lightwalletd server (testnet.zec.rocks), which sees the wallet's IP address and the transactions it requests.
 - No customer personal data is collected or stored.
 - Invoice data is stored locally in SQLite — only the merchant's server holds it.
 - The Overpay API receives only the natural language description for parsing (no customer data).
+
+## How refunds work
+
+Shielded payments do not reveal the sender's address, so the shop cannot simply send money back. The app solves that without learning who paid:
+
+1. On the checkout page the customer may leave a refund address. It must be a valid shielded testnet address that does not belong to the shop. Once a payment arrives it cannot be changed, so nobody can redirect a refund. If the customer left none, the shop can add one on the invoice page after the invoice closes.
+2. On the invoice page the shop chooses an amount. The app suggests the extra money of an overpayment, or the whole sum of a late or partial payment. It refuses more than the confirmed money received, counting every refund already made or prepared.
+3. The app shows a ZIP-321 link and QR code with a unique memo. **The site cannot pay it**: the shop does, from its own wallet.
+4. A full viewing key also shows outgoing payments, so the watch-only wallet sees the refund. It is matched by its memo, or by exact address and amount if the wallet dropped the memo, and becomes "confirmed" after 3 confirmations. The report then subtracts it.
 
 ## How ZecPay pays for its AI
 
@@ -195,6 +208,20 @@ Four separate zecd 0.11.0-rc1 wallets, light mode against `testnet.zec.rocks`: t
 
 AI cost recorded for that sale: $0.000113 for parsing and $0.000128 for the receipt, $0.00024 in total.
 
+### Payment problems and refunds, verified on testnet (20 December 2026)
+
+The customer paid from its own separate wallet, and the shop refunded from its spending wallet using only the link shown by the site. The payments and refunds were sent by commands to the wallets, not by scanning the QR code with a phone. The website was connected only to the watch-only wallet. Totals were entered by hand, because Overpay was rejecting orders at the time.
+
+| Step | Result | Transaction |
+|------|--------|-------------|
+| Invoice for 0.00287879 ZEC paid in two parts | first `underpaid`, then `paid`; both transactions recorded | `4f80b9e5eaee56aa6b6e8abb43eb952ecd8961dc39a640234b6792a692e4a09c`, `2a99cd827b2526344588871dd70aa48054815ac017500ad83d3d7985b5a29e53` |
+| Underpayment: 0.0005 of 0.00192801 ZEC, then the invoice expired | `underpaid`, 0.0005 ZEC to settle | `b542cf8e303f78a20a4870e057103c45a2df05805f9353e9964074ae27ffb800` |
+| Overpayment: 0.001 for 0.00048197 ZEC | `overpaid` by 0.00051803 ZEC | `fad411ed4718ecd15ed13bc86402a504697e74ceff4f443087fd3054dd6ae2df` |
+| Refund of that overpayment | recognised by the watch-only wallet, `confirmed` in under 2 minutes; received by the customer's wallet with its memo | `575ea015c99688c300d1ce1d6083b979b79c861c1b5e8faa42e155f091d33715` |
+| Late payment: 0.00048197 ZEC, sent after the invoice expired | `late`, not counted as a sale | `f8b4a24c01a49db2ba90c5af174803f3dc3e56d17d7f771c4a1680496fba1d23` |
+| Refund of the late payment, to the address the customer left before paying | recognised and `confirmed` | `38d53b12bab84eff47eff3f7e2853640d7e4a1fd103cc2be41ad1f28d9da2808` |
+| Refund address that is transparent, or belongs to the shop; changing it after payment; refunding more than received | all refused | none |
+
 ### Manual verification
 
 1. Start the server (`uvicorn app.main:app --reload --port 8000`).
@@ -215,11 +242,13 @@ AI cost recorded for that sale: $0.000113 for parsing and $0.000128 for the rece
 ## Limitations
 
 - **Testnet only**: The app refuses to use a mainnet wallet. The code is unaudited.
-- **Late payments**: An invoice holds its exchange rate for 15 minutes (`INVOICE_TTL_MINUTES`). A payment the wallet saw before then counts, even if it confirms later. A payment seen after that is shown to the merchant as a late payment and is never accepted automatically; settling or refunding it is up to the merchant. "Seen" means the earliest of: when the app first noticed it (the server checks every 15 seconds), the wallet's mempool time, and its block time.
+- **Late payments**: An invoice holds its exchange rate for 15 minutes (`INVOICE_TTL_MINUTES`). A payment the wallet saw before then counts, even if it confirms later. A payment seen after that is shown to the merchant as a late payment and is never accepted automatically; the merchant can refund it or settle it with the customer. "Seen" means the earliest of: when the app first noticed it (the server checks every 15 seconds), the wallet's mempool time, and its block time.
 - **No login**: Anyone who can open the site can see and create invoices. Run it on localhost only.
 - **Exchange rate**: Uses the CoinGecko free API. If it does not answer, a rate at most 10 minutes old is reused; otherwise no invoice is created. Not suitable for high-precision financial settlement.
 - **Single merchant**: The prototype serves one merchant. Multi-tenant support would require authentication.
-- **No refund flow**: Refund functionality is not implemented.
+- **Refunds are paid by hand**: The app prevents preparing too large or repeated refunds, but it cannot stop the shop from paying the same link twice in its wallet. It recognises both payments and warns. Refunds are in ZEC as received; the exchange rate may have changed since the sale.
+- **Refund address without login**: Anyone who can open the checkout page can set the refund address until a payment arrives.
+- **Report**: It is a working summary, not a tax document. Money settled outside the app (for example in cash) stays in the "to settle" list.
 - **AI outages**: If Overpay is unavailable, or the AI finds no valid price for every item, no invoice is created. The merchant is asked to enter the total; the app never guesses a price. The AI can still misread a sale, so check the items before sharing an invoice.
 
 ## Existing Work and AI Assistance

@@ -339,6 +339,7 @@ async def view_invoice(request: Request, invoice_id: str):
         "invoice": invoice,
         "expired": _is_expired(invoice),
         "check": payments.reconcile(invoice),
+        "to_settle": report.make_rows([invoice], made)[0].to_settle,
         "refunds": made,
         "refunds_open": any(refund.status in ("prepared", "sent") for refund in made),
         "unpaid_refund": unpaid,
@@ -420,11 +421,13 @@ async def receipt(request: Request, invoice_id: str):
         receipt_text = await _write_receipt(invoice)
         await db.save_receipt_text(invoice.id, receipt_text)
 
+    made = await db.list_refunds(invoice_id)
     return _render(request, "receipt.html", {
         "invoice": invoice,
         "receipt_text": receipt_text,
         "check": payments.reconcile(invoice),
-        "refunds": await db.list_refunds(invoice_id),
+        "to_settle": report.make_rows([invoice], made)[0].to_settle,
+        "refunds": made,
     })
 
 

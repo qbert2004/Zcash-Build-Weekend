@@ -43,8 +43,8 @@
         <table>
             <thead>
                 <tr>
-                    <th>Paid or created (UTC+5)</th><th>Invoice #</th><th>Result</th><th>Total (KZT)</th>
-                    <th>Due (ZEC)</th><th>In time</th><th>Late</th><th>Difference</th><th>Refunded</th><th>To settle</th><th>Transactions</th>
+                    <th>Paid or created (UTC+5)</th><th>Invoice #</th><th>Result</th><th>To settle</th><th>Total (KZT)</th>
+                    <th>Due (ZEC)</th><th>In time</th><th>Late</th><th>Difference</th><th>Refunded</th><th>Transactions</th>
                 </tr>
             </thead>
             <tbody>
@@ -56,13 +56,13 @@
                         <span class="badge badge-{{ 'paid' if row.is_sale and not row.to_settle else 'expired' if row.check.outcome == 'expired' else 'pending' }}">{{ row.check.outcome }}</span>
                         {% if row.check.simulated %}<span class="badge badge-pending">simulated</span>{% endif %}
                     </td>
+                    <td>{{ row.to_settle | zec if row.to_settle else "—" }}</td>
                     <td>{{ "%.2f" | format(row.invoice.total_kzt) }}</td>
                     <td>{{ row.check.due | zec }}</td>
                     <td>{{ row.check.received | zec }}</td>
                     <td>{{ row.check.late | zec }}</td>
                     <td>{{ row.check.difference | zec }}</td>
                     <td>{{ row.refunded | zec }}</td>
-                    <td>{{ row.to_settle | zec }}</td>
                     <td>{% for txid in row.check.txids %}<code title="{{ txid }}">{{ txid[:10] }}…</code> {% endfor %}</td>
                 </tr>
                 {% endfor %}
