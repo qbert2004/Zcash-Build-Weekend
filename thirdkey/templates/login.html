@@ -17,7 +17,7 @@
   </form>
   {% if new %}<p><a href="/login">I already have a password</a></p>
   {% elif has_password|length < people|length %}<p>First time here? <a href="/start">Create your password</a></p>{% endif %}
-  {% if demo and not new and has_password|length < people|length %}<div class="try"><p>This is a demo vault with test money. You can also look around without a password:</p>
+  {% if demo and not new and has_password|length < people|length %}<div class="try"><p>{{ "Simulated vault. Policy Studio uses real Overpay credits." if simulated else "This is a demo vault with test money." }} You can also look around without a password:</p>
   <div class="roles">{% for role in people if role not in has_password %}<form method="post" action="/demo/enter/{{ role }}"><button class="role">Try as the {{ role }}</button></form>{% endfor %}</div></div>{% endif %}
 </main>
 {% endblock %}

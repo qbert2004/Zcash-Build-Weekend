@@ -199,6 +199,14 @@ Create separate passwords before adding credits. Use only on a trusted computer.
 Save `OVERPAY_TOKEN` in this worktree's ignored `.env`. The preview reloads the token on each request.
 The normal vault launcher uses the team's original first-use codes and Zafe setup.
 
+For a preview with New payment and Attack lab, use `python scripts/studio_local.py --simulate`.
+Open `http://127.0.0.1:8011/login?demo` and choose either role. This loopback-only mode is for
+a trusted computer. Both roles are initially accessible without a password. Policy requests still
+spend real Overpay credits. Optionally set `STUDIO_ENV_FILE` to the path of an existing local .env.
+The separate simulation database keeps decisions and policies. Test balance and open simulated
+votes are in memory and reset on restart. No Zafe members or blockchain transactions are created.
+Use the original vault demo above for real regtest signing.
+
 ### Private processing modes
 
 Set `THIRDKEY_AI` in your environment or choose `DEMO_AI` for the vault demo.

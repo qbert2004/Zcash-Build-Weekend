@@ -143,6 +143,7 @@ def replay(demo: Demo, decisions: list[dict]) -> dict:
 
 def create_app(store: Store, service: Service, codes: dict[str, str], poll_seconds: float = 0,
                demo: Demo | None = None, *, policy_infer=None) -> FastAPI:
+    cookie = "thirdkey_preview_session" if getattr(demo, "simulated", False) else COOKIE
     sessions: dict[str, tuple[str, float]] = {}
     guess = asyncio.Lock()
     jobs: set[asyncio.Task] = set()
@@ -198,6 +199,7 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
 
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
+    templates.env.globals["simulated"] = getattr(demo, "simulated", False)
     templates.env.filters["zec"] = zec
     templates.env.globals.update(signs=SIGNS, levels=LEVELS, advice=advice)
     # A new version of the styles must not be hidden by the browser's cache.
@@ -207,7 +209,7 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
     pages = {k: v for k, v in PAGES.items() if demo or k not in ("pay", "demo")}
 
     def who(request: Request) -> str | None:
-        role, until = sessions.get(request.cookies.get(COOKIE, ""), (None, 0.0))
+        role, until = sessions.get(request.cookies.get(cookie, ""), (None, 0.0))
         return role if time.monotonic() < until else None
 
     def current(request: Request) -> str:
@@ -227,6 +229,8 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
     def show(request: Request, page: str, error: str = "", status: int = 200) -> HTMLResponse:
         part = request.headers.get("x-part") == "1"
         data = store.snapshot()
+        if getattr(demo, "simulated", False):
+            live["balance"] = demo.balance()
         network = getattr(service.signer, "network", {})
         for d in data["decisions"]:
             d["outcome"] = outcome(d, network, 0 if demo and demo.running else store.now())
@@ -280,15 +284,15 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
             "has_password": [p for p in PEOPLE if store.has_password(p)]}, status_code=status)
 
     def sign_in(request: Request, role: str) -> RedirectResponse:
-        previews.pop(request.cookies.get(COOKIE, ""), None)
-        sessions.pop(request.cookies.get(COOKIE, ""), None)
+        previews.pop(request.cookies.get(cookie, ""), None)
+        sessions.pop(request.cookies.get(cookie, ""), None)
         response, now = back(request), time.monotonic()
         for old in [t for t, (_, until) in sessions.items() if until <= now]:
             previews.pop(old, None)
             del sessions[old]
         token = secrets.token_urlsafe(32)
         sessions[token] = role, now + SESSION_SECONDS
-        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
+        response.set_cookie(cookie, token, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
         return response
 
     @app.get("/", response_class=HTMLResponse)
@@ -340,8 +344,8 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
 
     @app.post("/logout")
     def logout(request: Request):
-        previews.pop(request.cookies.get(COOKIE, ""), None)
-        sessions.pop(request.cookies.get(COOKIE, ""), None)
+        previews.pop(request.cookies.get(cookie, ""), None)
+        sessions.pop(request.cookies.get(cookie, ""), None)
         return RedirectResponse("/", 303)
 
     @app.get("/app")
@@ -489,5 +493,5 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
                 started(demo.answer(me, proposal_id, "cancel" if word == "decline" and d["author"] == me else word))
             return act(request, change)
 
-    previews = mount_studio(app, templates, store, who, COOKIE, policy_infer, pages, demo, service.private)
+    previews = mount_studio(app, templates, store, who, cookie, policy_infer, pages, demo, service.private)
     return app

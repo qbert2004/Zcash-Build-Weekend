@@ -6,6 +6,6 @@
   {% else %}<p>Up to <b>{{ room|zec }}</b> to an approved recipient. ThirdKey is the second signature, so the {{ other }} does not have to confirm.</p>{% endif %}</section>
 <section class="card"><h2>Needs the {{ other }}</h2>
   <p>A bigger payment, or a new address. It stays here until the {{ other }} signs in and presses <b>Approve</b>.</p></section></div>
-{% if second_tab %}<p class="lead">Both of you on this computer? <a href="{{ second_tab }}" target="_blank" rel="noopener">Open the {{ other }} in a second tab</a>. In real life each person signs in their own Zafe wallet. This demo runs both wallets here, with real keys.</p>{% endif %}
+{% if second_tab %}<p class="lead">Both of you on this computer? <a href="{{ second_tab }}" target="_blank" rel="noopener">Open the {{ other }} in a second tab</a>. In real life each person signs in their own Zafe wallet. {% if simulated %}This preview uses simulated signatures.{% else %}This demo runs both wallets here, with real keys.{% endif %}</p>{% endif %}
 {{ ui.approvals(open, me, run.running) }}
 {% if run.manual %}{{ ui.screen(run, usage, limits, days_ahead) }}{% endif %}

@@ -8,7 +8,7 @@
 {% block content %}
 <div class="studio">
   {% if request.app.state.studio_token_ready is defined %}
-  <p class="note">Wallet-free panel · {{ "Overpay key loaded. Sending uses credits." if request.app.state.studio_token_ready() else "Set OVERPAY_TOKEN in .env and refresh." }}</p>
+  <p class="note">{{ "Simulated vault" if simulated else "Wallet-free panel" }} · {{ "Overpay key loaded. Sending uses credits." if request.app.state.studio_token_ready() else "Set OVERPAY_TOKEN in .env and refresh." }}</p>
   {% endif %}
   <h1>AI Policy Studio</h1>
   <p>Overpay helps write and review rules. Payments stay local. Both roles must approve each change.</p>

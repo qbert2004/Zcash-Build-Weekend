@@ -9,6 +9,7 @@
   <form method="post" action="/logout"><button class="link">Sign out</button></form></div>
 </aside>
 <main>
+  {% if simulated %}<small>Simulated vault · No real funds · Overpay {% if request.app.state.studio_token_ready() %}key loaded · AI requests use credits{% else %}key missing{% endif %}</small>{% endif %}
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   {% block content %}
   <div id="live" data-src="/app/{{ page }}{{ '?show=' ~ filter if filter }}">{% include "live.html" %}</div>

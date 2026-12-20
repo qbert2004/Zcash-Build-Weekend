@@ -1,6 +1,6 @@
 {% import "parts.html" as ui %}
 <h1>Attack lab</h1>
-<p class="lead">Each button runs real Zafe members and real shielded transactions on a local test network. The money is not real.</p>
+<p class="lead">{% if simulated %}This preview runs the actual ThirdKey rules with simulated signatures and test funds. No payment reaches a network.{% else %}Each button runs real Zafe members and real shielded transactions on a local test network. The money is not real.{% endif %}</p>
 {% set shop = known.get(demo.shop) %}{% set pay = known.get(fee.address) if fee else None %}
 {% set ready = shop and shop.active_from <= now and (not fee or (pay and pay.active_from <= now)) %}
 {% if not ready or (fee and paid_until <= now) %}<section class="card setup"><h2>First, set up the vault</h2><ol>

@@ -2,7 +2,7 @@
 <h1>Treasury</h1>
 <div class="top"><section class="card balance"><span>Shielded balance</span>
   <b>{{ balance.total_zat|zec if balance else "Reading the vault…" }}</b>
-  <small>{% if balance %}Block {{ balance.height }}, read by the key itself{% endif %}</small></section>
+  <small>{% if balance %}Block {{ balance.height }}, {{ "simulated" if simulated else "read by the key itself" }}{% endif %}</small></section>
   <section class="card meters">{{ ui.meter("Signed in 24 hours", usage.day_zat, limits.daily_zat) }}{{ ui.meter("Signed in 7 days", usage.week_zat, limits.weekly_zat) }}</section></div>
 {{ ui.waiting(requests, me) }}
 {% if demo %}{{ ui.approvals(open, me, run.running) }}{% endif %}
