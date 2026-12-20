@@ -14,14 +14,14 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 _APP_DIR = Path(__file__).resolve().parent
 
 from app import database as db
-from app import overpay_client, payments, zecd_client
+from app import overpay_client, payments, report, zecd_client
 from app.ai_service import AiUnavailable, InvoiceParseError, generate_receipt_text, parse_invoice_description
 from app.config import (
     AI_PACK_INVOICES, AI_PACK_PRICE_ZEC, AI_TRIAL_INVOICES, DEMO_MODE, INVOICE_TTL_MINUTES,
@@ -65,6 +65,7 @@ app = FastAPI(title="ZecPay AI", version="1.0.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(_APP_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(_APP_DIR / "templates"))
 templates.env.globals["demo_mode"] = DEMO_MODE
+templates.env.filters["zec"] = "{:.8f}".format  # never 1E-8
 
 # Longer text would not fit in the payment QR code or is not a sale description.
 _MAX_NAME, _MAX_DESCRIPTION = 60, 2000
@@ -107,14 +108,19 @@ def _render(request: Request, name: str, context: dict | None = None, status_cod
     return templates.TemplateResponse(request, name, context=ctx, status_code=status_code)
 
 
-@app.get("/", response_class=HTMLResponse)
-async def index(request: Request):
-    wallet_error = None
+async def _refresh_or_explain() -> str | None:
+    """Ask the wallet about every invoice. If it is down, return the warning to show instead."""
     try:
         await payments.refresh_all()
     except zecd_client.WalletError as error:
         print(f"Wallet error: {error}")
-        wallet_error = _wallet_message(error)
+        return _wallet_message(error)
+    return None
+
+
+@app.get("/", response_class=HTMLResponse)
+async def index(request: Request):
+    wallet_error = await _refresh_or_explain()
     invoices = await db.list_invoices()
     return _render(request, "index.html", {
         "invoices": invoices,
@@ -406,6 +412,27 @@ async def api_payment(invoice_id: str):
         return JSONResponse({"error": "not found"}, status_code=404)
     state = await payments.refresh(invoice)
     return {**asdict(state), "received": str(state.received), "late": str(state.late)}
+
+
+@app.get("/report", response_class=HTMLResponse)
+async def view_report(request: Request, period: str = "today"):
+    wallet_error = await _refresh_or_explain()
+    return _render(request, "report.html", {
+        "report": await report.build(period if period in report.PERIODS else "today"),
+        "periods": report.PERIODS,
+        "wallet_error": wallet_error,
+    })
+
+
+@app.get("/report.csv")
+async def download_report(period: str = "today", excel: bool = False):
+    stale = "-may-be-out-of-date" if await _refresh_or_explain() else ""
+    period = period if period in report.PERIODS else "today"
+    name = f"report-{payments.now().astimezone(report.KAZAKHSTAN):%Y-%m-%d}-{period}{stale}.csv"
+    return Response(
+        report.to_csv(await report.build(period), excel).encode("utf-8"), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @app.get("/api/rate")
