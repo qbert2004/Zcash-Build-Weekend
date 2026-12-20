@@ -1,0 +1,31 @@
+{% set values = draft.candidate if draft and draft.candidate is not none else active %}
+{% set hours = values.get('night_hours_utc', ['', '']) %}
+{% macro number(key, label, low, high, value, step=1) %}
+  <label>{{ label }}<input type="number" name="{{ key }}" min="{{ low }}" max="{{ high }}" step="{{ step }}" placeholder="{{ low }}–{{ high }}" value="{{ value }}"></label>
+{% endmacro %}
+<section id="manual">
+  <small>LOCAL · NO CREDITS</small>
+  <details {% if manual %}open{% endif %}><summary>Manual settings{% if draft and draft.candidate is not none %} · edit this draft{% endif %}</summary>
+  {% if draft and draft.reasons %}<p class="note">Saving manual edits creates a separate draft without the AI explanations.</p>{% endif %}
+  <p>Blank fields preserve active settings. Use Remove above to delete a rule. Enter both values for paired settings. A factor of 0.5 halves the cap, 0 blocks payments.</p>
+  <form method="post" action="/policies/manual">
+    <input type="hidden" name="version" value="{{ policy_version }}">
+    <div class="manual-fields">
+      {{ number("max_payments_per_payee_24h", "Payments per address in 24 h", 1, 1000, values.get("max_payments_per_payee_24h","")) }}
+      <label>Memo on every output<select name="require_memo">
+        <option value="">Unchanged</option>
+        <option value="yes" {% if values.get("require_memo") is true %}selected{% endif %}>Required</option>
+        <option value="no" {% if values.get("require_memo") is false %}selected{% endif %}>Optional</option>
+      </select></label>
+      {{ number("cooloff_after_refusals", "Consecutive refusals", 1, 100, values.get("cooloff_after_refusals","")) }}
+      {{ number("cooloff_hours", "Pause duration in hours", 1, 168, values.get("cooloff_hours","")) }}
+      {{ number("night_start", "Night starts at (UTC hour)", 0, 23, hours[0]) }}
+      {{ number("night_end", "Night ends at (UTC hour)", 0, 23, hours[1]) }}
+      {{ number("night_limit_multiplier", "Night factor", 0, 1, values.get("night_limit_multiplier",""), "any") }}
+      {{ number("weekend_limit_multiplier", "Weekend factor", 0, 1, values.get("weekend_limit_multiplier",""), "any") }}
+      {{ number("new_recipient_days", "New recipient period in days", 1, 365, values.get("new_recipient_days","")) }}
+      {{ number("new_recipient_cap_pct", "New recipient share of daily cap (%)", 1, 100, values.get("new_recipient_cap_pct","")) }}
+    </div>
+    <button>Review manual changes</button>
+  </form></details>
+</section>

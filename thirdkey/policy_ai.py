@@ -48,6 +48,7 @@ class Query:
     prompt: str
     numbers: tuple[int, ...] = ()
     audit: bool = False
+    architect: bool = False
 
 
 def compile_query(text: str) -> Query:

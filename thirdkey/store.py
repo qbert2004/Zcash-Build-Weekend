@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS policy_requests(
     id INTEGER PRIMARY KEY, base INTEGER NOT NULL, rules TEXT NOT NULL,
     state TEXT NOT NULL CHECK(state IN ('pending','approved','rejected')),
     asked_at REAL NOT NULL, resolved_at REAL);
+CREATE TABLE IF NOT EXISTS policy_explanations(
+    request_id INTEGER PRIMARY KEY REFERENCES policy_requests(id), reasons TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS fees(
     proposal_id TEXT PRIMARY KEY, amount_zat INTEGER NOT NULL, paid_until REAL NOT NULL, at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS reports(
@@ -162,7 +164,12 @@ class Store:
             return version, rules, ({"id": pending["id"], "rules": validate(json.loads(pending["rules"]))}
                                     if pending else None)
 
-    def propose_policy(self, who, version, rules):
+    def policy_reasons(self, rid):
+        with self._db() as db:
+            row = db.execute("SELECT reasons FROM policy_explanations WHERE request_id=?", (rid,)).fetchone()
+            return json.loads(row[0]) if row else {}
+
+    def propose_policy(self, who, version, rules, *, reasons=None):
         if who != "director":
             raise NotAllowed("Only the director can propose a policy.")
         raw = json.dumps(validate(rules), sort_keys=True, allow_nan=False)
@@ -175,6 +182,8 @@ class Store:
             now = self.now()
             rid = db.execute("INSERT INTO policy_requests(base,rules,state,asked_at) VALUES(?,?,'pending',?)",
                              (version, raw, now)).lastrowid
+            if reasons:
+                db.execute("INSERT INTO policy_explanations VALUES(?,?)", (rid, json.dumps(reasons)))
             self._log(db, "policy_proposed", {"id": rid, "by": who, "base": version, "rules": rules}, now)
             return rid
 

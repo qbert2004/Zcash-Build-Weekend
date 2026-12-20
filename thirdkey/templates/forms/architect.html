@@ -1,0 +1,24 @@
+<section id="architect">
+  <small>OVERPAY · BUSINESS PROFILE</small>
+  <h2>AI Policy Architect</h2>
+  <p>Describe your business in English or Russian. The browser suggests categories locally. Only checked categories and your language go into the AI prompt.</p>
+  <label for="business">How do you work?</label>
+  <textarea id="business" rows="3" maxlength="3000" autocomplete="off" spellcheck="false"
+    placeholder="We run an IT agency on weekdays. We hire new contractors, pay for cloud services and want fewer approvals."></textarea>
+  <button class="quiet" type="button" id="detect-profile">Suggest categories locally</button>
+  <span class="note" id="profile-status" role="status"></span>
+  <form method="post" action="/policies/architect" id="profile-form">
+    {% for title, options in profile.items() %}
+    <fieldset class="profile-row"><legend>{{ title }}</legend>
+      {% for option in options %}<label><input type="checkbox" name="tags" value="{{ option }}" {% if option in tags|default([]) %}checked{% endif %}>{{ option }}</label>{% endfor %}
+    </fieldset>
+    {% endfor %}
+    <div class="inline">
+      <label>Explanation language <select name="language">
+        <option>English</option><option {% if language == "Russian" %}selected{% endif %}>Russian</option>
+      </select></label>
+      <button>Preview architect request</button>
+    </div>
+  </form>
+</section>
+<script src="/static/profile.js?v={{ version }}"></script>

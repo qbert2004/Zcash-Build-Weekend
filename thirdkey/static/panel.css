@@ -98,3 +98,18 @@ dl{margin-top:12px}dl div{display:flex;justify-content:space-between;gap:16px;bo
 .studio summary{cursor:pointer;color:var(--yes);margin:10px 0}
 
 .studio button{white-space:normal}.studio .active-rule input[type=hidden]{display:none}
+
+.studio-nav,.profile-row{display:flex;flex-wrap:wrap;gap:8px}
+.studio-nav{margin-top:16px}.studio-nav a,.profile-row label{border:1px solid var(--line);border-radius:8px;padding:7px 12px;background:white;text-decoration:none;font-weight:500}
+.studio-nav a:hover,.profile-row label:has(:checked){color:white;background:var(--pine2)}
+.studio .profile-row{border:none;margin:12px 0;padding:0;min-width:0}
+.profile-row legend,#architect>label{font-weight:600;margin:12px 0 6px}
+.studio .profile-row label{cursor:pointer;display:flex;align-items:center;gap:7px;font-size:14px}
+.studio .profile-row input{width:16px;min-height:16px;height:16px;margin:0;accent-color:var(--gold)}
+.studio select{font:inherit;color:var(--ink);background:white;border:1px solid #8b9a94;border-radius:8px;padding:9px;min-height:44px}
+.studio .manual-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px;margin:18px 0}
+.manual-fields label{display:grid;gap:5px}
+#manual>details>summary{font:600 20px var(--head);color:var(--ink)}
+#manual:target>details>summary{color:var(--yes)}
+.studio .rule>p{margin:4px 0 8px;color:var(--soft)}
+.studio #profile-form .inline{margin:20px 0 0;justify-content:space-between}

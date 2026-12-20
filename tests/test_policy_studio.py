@@ -381,3 +381,71 @@ def test_demo_clock_and_approval_log(store, monkeypatch):
     store.move_clock(DAY)
     assert not store.check(pay("b"))
     assert store.audit_intact()
+
+
+def test_architect_privacy_explanations_and_approval(store):
+    calls = []
+    reason = "Contractors change often. A 20% cap limits first-week exposure."
+    answer = {"rules": {"new_recipient_days": 7, "new_recipient_cap_pct": 20},
+              "reasons": {"new_recipient_days": reason}}
+
+    async def infer(prompt):
+        calls.append(prompt)
+        return {"description": json.dumps(answer)}
+
+    app = create_app(store, Service(store, None, None), CODES, policy_infer=infer)
+    d, a = TestClient(app), TestClient(app)
+    for client, name in ((d, "director"), (a, "accountant")):
+        sign_in(client, name, CODES[name])
+    store.decide(pay("private-id", 1, "unshared-memo"), now=SAT)
+    page = d.get("/policies").text
+    assert 'id="business"' in page and 'name="business"' not in page
+    assert a.post("/policies/architect", data={"tags": "Contractors"}).status_code == 403
+    for data in ({"tags": "Secret Ltd"}, {"tags": "Commerce", "language": "secret"}, {}):
+        assert d.post("/policies/architect", data=data).status_code == 400
+    preview = d.post("/policies/architect", data={"tags": ["Contractors", "Software and IT"],
+                                                "language": "Russian", "business": "Secret Ltd 5432 ZEC"})
+    assert not calls and "Secret Ltd" not in preview.text
+    draft = d.post("/policies/run", data={"token": token(preview)})
+    assert len(calls) == 1 and "Contractors" in calls[0] and "Russian" in calls[0]
+    assert not any(x in calls[0] for x in ("Secret Ltd", "5432", "u1secretaddress", "unshared-memo", "private-label"))
+    assert reason in draft.text and store.policies() == (0, {}, None)
+    d.post("/policies/propose", data={"token": token(draft)})
+    assert reason in a.get("/policies").text and not store.check(pay("x"), SAT)
+    assert d.post("/policies/1/resolve", data={"action": "confirm"}).status_code == 400
+    assert reason in a.post("/policies/1/resolve", data={"action": "confirm"}).text
+    assert store.check(pay("x"), SAT) and store.audit_intact()
+
+
+@pytest.mark.parametrize("why", [{}, {"require_memo": ""}, {"wrong": "oops"}, {"require_memo": 123}])
+def test_incomplete_architect_reply(why):
+    from thirdkey.architect import parse_architecture
+    with pytest.raises(ValueError):
+        parse_architecture(json.dumps({"rules": {"require_memo": True}, "reasons": why}), {})
+
+
+def test_manual_offline(store):
+    app = create_app(store, Service(store, None, None), CODES)
+    d, a = TestClient(app), TestClient(app)
+    for client, name in ((d, "director"), (a, "accountant")):
+        sign_in(client, name, CODES[name])
+    assert "Review manual changes" in d.get("/policies").text
+    data = dict(version=0, require_memo="yes", night_start=22, night_end=6, night_limit_multiplier=0.5,
+                weekend_limit_multiplier=0.6, cooloff_after_refusals=3, cooloff_hours=6,
+                new_recipient_days=5, new_recipient_cap_pct=25, max_payments_per_payee_24h=2)
+    assert a.post("/policies/manual", data=data).status_code == 403
+    for invalid in ({"version": 0, "night_start": 12}, dict(data, night_end=22),
+                    dict(data, weekly_zat=99), dict(data, weekend_limit_multiplier="nan"),
+                    dict(data, night_limit_multiplier=2), dict(data, cooloff_hours="")):
+        assert d.post("/policies/manual", data=invalid).status_code == 400
+    draft = d.post("/policies/manual", data=data)
+    assert store.policies() == (0, {}, None)
+    d.post("/policies/propose", data={"token": token(draft)})
+    assert not store.check(pay("before"), SAT)
+    assert d.post("/policies/1/resolve", data={"action": "confirm"}).status_code == 400
+    a.post("/policies/1/resolve", data={"action": "confirm"})
+    assert len(store.policies()[1]) == 9 and store.check(pay("after"), SAT)
+    assert d.post("/policies/manual", data=data).status_code == 400
+    draft = d.post("/policies/manual", data={"version": 1, "weekend_limit_multiplier": "0.25"})
+    d.post("/policies/propose", data={"token": token(draft)})
+    assert store.policies()[2]["rules"] == dict(store.policies()[1], weekend_limit_multiplier=0.25)

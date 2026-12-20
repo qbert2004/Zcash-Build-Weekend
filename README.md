@@ -180,6 +180,18 @@ request or audits the active rules. Try `Require memo. On weekends halve the lim
 or `После 2 отказов подряд заблокируй ключ на 6 часов.` Review the exact prompt before
 sending it to Overpay. Questions, unsupported fields and invalid replies never activate a draft.
 
+**AI Policy Architect** suggests settings when the director describes the business. The description
+stays in the browser. Local keyword matching suggests categories in English or Russian and can miss
+negations or exceptions. Review and correct the checkboxes. Only selected predefined categories,
+the chosen explanation language and the fixed policy prompt go to Overpay. Never include personal
+details. A valid reply must explain every recommended rule group. The accountant sees these reasons
+alongside the proposed settings. They are stored locally for that version.
+
+**Manual settings** works with AI disabled. It edits all nine additional policy parameters without
+calling a model. Blank inputs preserve active values. Use Remove to drop a restriction. Editing an
+AI draft makes it a manual proposal, without attaching explanations for potentially different values.
+Neither path changes the underlying base limits.
+
 Compare the full draft with the active version, approve it as director, then confirm it as
 accountant in another session. Removing a rule follows the same flow without calling Overpay.
 Withdraw cancels a pending request. Both roles can be simulated in a passwordless demo.
@@ -246,7 +258,7 @@ locked, so now code alone decides about a fee that is due.
 
 ## Overpay
 
-Only explicit policy compiler and policy audit requests from the director use Overpay in this application.
+Only explicit policy architect, compiler and audit requests from the director use Overpay in this application.
 The vault uses the existing client with backup models. The wallet-free preview sends one order per click.
 Overpay errors leave the active policy intact. The separate evaluation script uses synthetic examples only.
 
