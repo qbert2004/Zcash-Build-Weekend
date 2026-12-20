@@ -1,14 +1,12 @@
-"""One pass over open proposals: rules, then AI, then reserve, then sign."""
+"""One pass over open proposals: local rules, then reserve, then sign."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import time
-from typing import Any, Awaitable, Callable, Protocol
+from typing import Protocol
 
 from thirdkey.policy import Proposal
-from thirdkey.reviewer import review
 from thirdkey.signer import SignerError
 from thirdkey.store import Store
 
@@ -22,11 +20,9 @@ class Signer(Protocol):
 
 
 class Service:
-    def __init__(self, store: Store, signer: Signer, infer: Callable[[str], Awaitable[dict[str, Any]]] | None):
-        """Without `infer` the key works by rules only, and every decision records that."""
+    def __init__(self, store: Store, signer: Signer):
         self.store = store
         self.signer = signer
-        self.infer = infer
         self._lock = asyncio.Lock()
 
     async def tick(self) -> None:
@@ -42,13 +38,9 @@ class Service:
     async def _handle(self, proposal: Proposal) -> None:
         verdict = self.store.verdict(proposal.id)
         if verdict is None:
-            concerns, ai = [], {} if self.infer else {"off": True}
-            if self.infer and not self.store.check(proposal):
-                concerns, ai = await review(
-                    proposal, self.store.snapshot(), time.time(), self.infer)
-            verdict = self.store.decide(proposal, concerns, ai)
+            verdict = self.store.decide(proposal, ai={"off": True})
             if verdict == "refused":
                 await asyncio.to_thread(self.signer.refuse, proposal.id)
-        if verdict == "reserved" and not self.store.frozen():
+        if verdict == "reserved" and self.store.may_sign(proposal):
             await asyncio.to_thread(self.signer.sign, proposal.id)
             self.store.mark_signed(proposal.id)

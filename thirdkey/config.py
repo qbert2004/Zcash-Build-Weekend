@@ -50,7 +50,7 @@ def zafe_command() -> list[str]:
     return shlex.split(command)
 
 
-# Only the exact word "off" turns the AI review off.
+# Only the exact word "off" turns the policy studio AI off.
 AI_ON = os.getenv("THIRDKEY_AI", "on").strip().lower() != "off"
 DB_PATH = os.getenv("THIRDKEY_DB", "thirdkey.sqlite")
 COOLDOWN_SECONDS = float(os.getenv("THIRDKEY_COOLDOWN_HOURS", "24")) * 3600

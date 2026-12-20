@@ -21,11 +21,47 @@ ThirdKey is the third member of a 2-of-3 vault:
 ## What it does
 
 1. Someone proposes a payment in the vault.
-2. **Coded rules** run first: approved recipients only, plus limits per payment, per day, per week,
-   per recipient and on the number of payments.
-3. **AI** then looks for what rules miss: pressure, a purpose that does not fit the recipient, one payment
-   split into parts. It can only turn a yes into a no.
-4. ThirdKey reserves the amount in its ledger and then signs its FROST share, or refuses with a reason.
+2. ThirdKey checks approved addresses, base spending limits, freeze state and the active policy locally.
+3. It reserves the amount and signs its FROST share, or refuses with a reason.
+
+## AI Policy Studio
+
+Open **AI Policy Studio** at `/policies` in the ThirdKey panel. The director can use two Overpay tools.
+
+- **Compiler** converts short English or Russian policy instructions into proposed restrictions. Try
+  `Require memo. One payment per recipient per day. At night from 22 to 6 UTC halve the limit.`
+  or `После 2 отказов подряд пауза на 6 часов.`
+- **Audit** reviews the active policy for conflicting requirements and operational tradeoffs.
+  Findings are advisory. A suggested patch follows the same approval flow as compiler output.
+
+Preview the exact prompt, then choose **Send to Overpay**. Only a limited vocabulary is accepted.
+Digits in compiler instructions become references resolved locally. Unknown words block the request.
+Audit shares configured rule values, daily count cap and rounded ratios of limits to the daily cap.
+The prompt can reveal policy intent. Never enter transaction details, personal information or secrets.
+ThirdKey does not send payment records, dates, recipient labels, addresses, memos or balances to the model.
+The separate ZecPay application under `app/` has its own data flow.
+
+Compare the entire proposed policy against the active version. The director submits the first approval.
+The accountant signs in separately and confirms or rejects the exact stored proposal. The director can
+withdraw it. These are two panel roles, separate from FROST signing. No model response can activate a rule.
+An invalid response, unanswered question or unsupported instruction cannot produce a partially approved draft.
+Overpay can misinterpret instructions. Both people should check every setting before approval.
+
+Rules merge into the current configuration. Base limits, freeze and address approval always apply.
+The new SQLite table is created on startup. Active and pending policies survive restarts.
+
+| Field | Local effect |
+|---|---|
+| max_payments_per_payee_24h | Count distinct reserved or signed proposals per address over rolling 24 hours |
+| require_memo | Require a nonblank memo on every output |
+| night_hours_utc + night_limit_multiplier | Apply a factor from 0 through 1 to the proposal cap during [start, end) UTC |
+| weekend_limit_multiplier | Apply on Saturday and Sunday UTC. Strictest overlapping factor wins |
+| new_recipient_days + new_recipient_cap_pct | Cap rolling 24-hour total per newly active address at a percentage of the daily limit |
+| cooloff_after_refusals + cooloff_hours | Pause the whole key after consecutive refusals, including fee payments |
+
+Reservations reset the refusal streak. Approving a new version resets the streak but preserves any running pause.
+Refusals during a pause do not extend it. A blocked retry stays reserved because a signature may already exist.
+The signer can run without Overpay. This replaces the former per-payment model reviewer.
 
 Adding a recipient takes two people and starts a 24-hour wait. Either person can freeze the key at once.
 Turning it back on takes both.
@@ -43,8 +79,7 @@ same limits as any other recipient. Leave `THIRDKEY_FEE_ADDRESS` empty to run yo
 ## Tested attacks
 
 `scripts/live/live_test.sh` runs real Zafe members, real FROST shares and real shielded transactions on a
-local Zcash chain (regtest). The AI in this test is a stub that calls **every** payment clean, so the result
-shows what the coded rules stop by themselves.
+local Zcash chain (regtest). The signer runs only local checks. The scenarios below cover the base configuration.
 
 | Stolen accountant tries | Result |
 |---|---|
@@ -67,7 +102,7 @@ working. With the key frozen, director and accountant still paid 2 ZEC themselve
 |---|---|
 | Zcash and FROST | Privacy, and that no single share can spend |
 | ThirdKey's code | Recipients, limits, waiting period, freeze |
-| AI | Nothing is enforced. It can only add a refusal |
+| AI | Drafts and audits policy. Both humans must approve changes |
 
 ## Run it
 
@@ -98,26 +133,20 @@ bash scripts/live/demo.sh           # interactive, then in a second terminal:
 python -m thirdkey demo-data/demo.env   # panel at http://127.0.0.1:8010
 ```
 
-The demo writes both sign-in codes to `demo-data/demo.env`. Start it with `DEMO_AI=off` to use the coded
-rules only. The panel then says so, and so does every decision.
-
-`scripts/eval_ai.py` measures the AI reviewer on 12 labelled payments with real Overpay credits.
+The demo writes both sign-in codes to `demo-data/demo.env`. Set `DEMO_AI=off` for a demo without AI tools,
+or `THIRDKEY_AI=off` in a custom environment. Local policy enforcement remains enabled in both cases.
+For a custom configuration run `python -m thirdkey .env` with the two role codes and Zafe command configured.
 
 ## Privacy and security
 
-- The AI never receives addresses. Emails, phone numbers and long keys are cut from memos. Recipient names,
-  amounts and the rest of the memo **are** sent to Overpay, so do not put personal names there.
-- No AI answer means no signature. The two people decide. `THIRDKEY_AI=off` is a separate, visible choice:
-  coded rules only, nothing sent to Overpay.
+- The signer has no inference client. Policy Studio sends a prompt only on explicit director request.
+- When Overpay is unavailable, approved rules still apply. Existing policies continue until superseded.
 - The amount is reserved before signing, so a crash cannot leave a signature uncounted.
-- Memos are untrusted text. A memo that fools the AI still meets the same limits.
 - The audit log is hash-chained, so a later edit shows up in the panel.
 
 ## Limitations
 
-- **The AI reviewer's accuracy is not measured yet.** On 20 December 2026 Overpay rejected every inference
-  order we placed with `upstream_unavailable`, on three models from different vendors, and charged nothing. What we did confirm live is the failure
-  path: without an AI answer the payment was refused.
+- AI responses are proposals. Offline tests use simulated responses. Check real Overpay availability before a demo.
 - Experimental and unaudited, like the Zafe code under it. Tested on regtest only. Do not use real funds.
 - If the accountant **and** the ThirdKey machine are both stolen, the attacker has two shares and no rule
   helps. Keep ThirdKey on its own machine.
@@ -130,11 +159,8 @@ rules only. The panel then says so, and so does every decision.
 ## Business model
 
 A company pays a monthly fee in ZEC for a hosted third key (0.05 ZEC for 30 days in the demo, both are
-settings). The running cost is mostly the AI review. It runs only on payments that already passed every rule,
-so blocked attempts cost nothing, and the number of payments per day is capped. Overpay reports the charge for
-each answer and ThirdKey stores it with the decision. On 19 December ZecPay, with the same client
-and default model, paid about $0.0001 per AI call ([details](docs/ZECPAY.md)). ThirdKey's prompt is longer and
-its cost is not measured yet, so the fee is an example and not a calculated price.
+settings). Overpay inference costs arise when a director compiles or audits rules. Payment volume does not trigger
+inference calls. Actual costs and subscription margins have not been measured for Policy Studio.
 
 ## Existing work and AI assistance
 

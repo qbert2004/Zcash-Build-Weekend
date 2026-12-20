@@ -1,8 +1,4 @@
-"""Run the real ThirdKey service for one pass, inside the live test.
-
-The AI is replaced by one that is fully fooled and calls every payment clean,
-so this test shows what the coded limits stop on their own.
-"""
+"""Run the real ThirdKey service for one pass, inside the live test."""
 
 import asyncio
 import json
@@ -26,10 +22,6 @@ store = Store(work / "thirdkey.sqlite", Limits(ZEC, 3 * ZEC // 2, 5 * ZEC, 3 * Z
               fee=Fee(os.environ["LIVE_FEE"], ZEC // 20, 30))
 
 
-async def fooled_ai(prompt):
-    return {"description": '{"suspicious": false, "reason": "looks fine"}', "model": "fooled-stub"}
-
-
 match sys.argv[1:]:
     case ["add", address, label]:
         store.confirm(store.ask("recipient", "accountant", address, label), "director")
@@ -38,7 +30,7 @@ match sys.argv[1:]:
     case ["tick"]:
         known = {d["proposal_id"] for d in store.snapshot()["decisions"]}
         signer = ZafeSigner([os.environ["LIVE_ZAFE"], "--home", str(work / "bot")])
-        asyncio.run(Service(store, signer, fooled_ai).tick())
+        asyncio.run(Service(store, signer).tick())
         for d in store.snapshot()["decisions"]:
             if d["proposal_id"] not in known:
                 print("THIRDKEY", d["verdict"].upper(), d["total_zat"] / ZEC, "ZEC", "; ".join(d["reasons"]))

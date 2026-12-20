@@ -16,5 +16,6 @@ from thirdkey.store import Store
 from thirdkey.web import create_app
 
 store = Store(config.DB_PATH, config.limits(), config.COOLDOWN_SECONDS, config.fee())
-service = Service(store, ZafeSigner(config.zafe_command()), infer_with_backup if config.AI_ON else None)
-uvicorn.run(create_app(store, service, config.codes(), config.POLL_SECONDS), host="127.0.0.1", port=8010)
+service = Service(store, ZafeSigner(config.zafe_command()))
+uvicorn.run(create_app(store, service, config.codes(), config.POLL_SECONDS,
+                       infer=infer_with_backup if config.AI_ON else None), host="127.0.0.1", port=8010)

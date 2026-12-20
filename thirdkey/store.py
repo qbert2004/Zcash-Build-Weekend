@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from thirdkey.rules import check_rules, validate
 from thirdkey.policy import DAY, WEEK, Fee, Limits, Proposal, Usage, violations, zec
 
 PEOPLE = ("director", "accountant")
@@ -28,6 +29,10 @@ CREATE TABLE IF NOT EXISTS requests(
     id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('recipient','unfreeze')),
     address TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '',
     asked_by TEXT NOT NULL, confirmed_by TEXT, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS policy_requests(
+    id INTEGER PRIMARY KEY, base INTEGER NOT NULL, rules TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending','approved','rejected')),
+    asked_at REAL NOT NULL, resolved_at REAL);
 CREATE TABLE IF NOT EXISTS fees(
     proposal_id TEXT PRIMARY KEY, amount_zat INTEGER NOT NULL, paid_until REAL NOT NULL, at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -92,28 +97,98 @@ class Store:
         return bool(row and row["value"] == "1")
 
     @staticmethod
-    def _usage(db: sqlite3.Connection, now: float) -> Usage:
+    def _usage(db: sqlite3.Connection, now: float, exclude: str | None = None) -> Usage:
         # Reserved counts as spent: a signature may already be out.
-        spent = "verdict IN ('reserved','signed') AND at > ?"
+        spent = "verdict IN ('reserved','signed') AND at > ? AND proposal_id IS NOT ?"
         day = db.execute(
             f"SELECT COALESCE(SUM(total_zat),0) z, COUNT(*) n FROM decisions WHERE {spent}",
-            (now - DAY,),
+            (now - DAY, exclude),
         ).fetchone()
         week = db.execute(
-            f"SELECT COALESCE(SUM(total_zat),0) z FROM decisions WHERE {spent}", (now - WEEK,)
+            f"SELECT COALESCE(SUM(total_zat),0) z FROM decisions WHERE {spent}", (now - WEEK, exclude)
         ).fetchone()
         payees = db.execute(
             "SELECT p.address a, SUM(p.amount_zat) z FROM payments p "
             f"JOIN decisions d USING(proposal_id) WHERE {spent} GROUP BY p.address",
-            (now - DAY,),
+            (now - DAY, exclude),
         ).fetchall()
         return Usage(day["z"], week["z"], day["n"], {r["a"]: r["z"] for r in payees})
 
-    def _violations(self, db: sqlite3.Connection, proposal: Proposal, now: float) -> list[str]:
+    @staticmethod
+    def _policy(db):
+        row = db.execute("SELECT id,rules FROM policy_requests WHERE state='approved' ORDER BY id DESC LIMIT 1").fetchone()
+        return (row["id"], validate(json.loads(row["rules"]))) if row else (0, {})
+
+    def policies(self):
+        with self._db() as db:
+            db.execute("BEGIN")
+            version, rules = self._policy(db)
+            pending = db.execute("SELECT id,rules FROM policy_requests WHERE state='pending'").fetchone()
+            return version, rules, ({"id": pending["id"], "rules": validate(json.loads(pending["rules"]))}
+                                    if pending else None)
+
+    def propose_policy(self, who, version, rules):
+        if who != "director":
+            raise NotAllowed("Only the director can propose a policy.")
+        raw = json.dumps(validate(rules), sort_keys=True, allow_nan=False)
+        with self._write() as db:
+            current, previous = self._policy(db)
+            if current != version or previous == rules:
+                raise NotAllowed("Policy is stale or unchanged. Refresh and review again.")
+            if db.execute("SELECT 1 FROM policy_requests WHERE state='pending'").fetchone():
+                raise NotAllowed("Resolve the pending policy first.")
+            now = time.time()
+            rid = db.execute("INSERT INTO policy_requests(base,rules,state,asked_at) VALUES(?,?,'pending',?)",
+                             (version, raw, now)).lastrowid
+            self._log(db, "policy_proposed", {"id": rid, "by": who, "base": version, "rules": rules}, now)
+            return rid
+
+    def resolve_policy(self, who, rid, approve):
+        self._person(who)
+        if approve and who != "accountant":
+            raise NotAllowed("Only the accountant can confirm the director's proposal.")
+        with self._write() as db:
+            row = db.execute("SELECT * FROM policy_requests WHERE id=? AND state='pending'", (rid,)).fetchone()
+            if not row or row["base"] != self._policy(db)[0]:
+                raise NotAllowed("No matching pending policy.")
+            rules = validate(json.loads(row["rules"]))
+            now = time.time()
+            state = "approved" if approve else "rejected"
+            db.execute("UPDATE policy_requests SET state=?, resolved_at=? WHERE id=?", (state, now, rid))
+            if approve:
+                db.execute("DELETE FROM settings WHERE key='refusals'")
+            self._log(db, "policy_" + state, {"id": rid, "by": who, "rules": rules}, now)
+
+    @staticmethod
+    def _pause(db):
+        row = db.execute("SELECT value FROM settings WHERE key='pause_until'").fetchone()
+        return float(row[0]) if row else 0
+
+    def _record_outcome(self, db, verdict, now, rules):
+        # A refusal during a pause must never extend it. Successful reservations reset the streak.
+        if "cooloff_hours" not in rules or self._pause(db) > now:
+            return
+        row = db.execute("SELECT value FROM settings WHERE key='refusals'").fetchone()
+        streak = (int(row[0]) if row else 0) + 1 if verdict == "refused" else 0
+        if streak >= rules["cooloff_after_refusals"]:
+            until = now + rules["cooloff_hours"] * 3600
+            db.execute("INSERT OR REPLACE INTO settings VALUES('pause_until',?)", (str(until),))
+            self._log(db, "policy_pause", {"until": until}, now)
+            streak = 0
+        db.execute("INSERT OR REPLACE INTO settings VALUES('refusals',?)", (str(streak),))
+
+    def _violations(self, db: sqlite3.Connection, proposal: Proposal, now: float, exclude=None) -> list[str]:
         active = {r["address"]: r["active_from"] for r in db.execute("SELECT * FROM recipients")}
-        found = violations(
-            proposal, self.limits, self._usage(db, now), active, self._frozen(db), now
-        )
+        usage = self._usage(db, now, exclude)
+        found = violations(proposal, self.limits, usage, active, self._frozen(db), now)
+        _, rules = self._policy(db)
+        counts = {}
+        if "max_payments_per_payee_24h" in rules:
+            counts = dict(db.execute(
+                "SELECT p.address, COUNT(DISTINCT d.proposal_id) FROM payments p JOIN decisions d USING(proposal_id) "
+                "WHERE d.verdict IN ('reserved','signed') AND d.at > ? AND d.proposal_id IS NOT ? "
+                "GROUP BY p.address", (now - DAY, exclude)))
+        found.extend(check_rules(rules, proposal, self.limits, usage, active, counts, self._pause(db), now))
         # The fee itself can always be paid, but it passes the same rules as any payment.
         if self.fee and self._paid_until(db) <= now and any(
                 p.address != self.fee.address for p in proposal.payments):
@@ -145,6 +220,15 @@ class Store:
         with self._db() as db:
             return self._violations(db, proposal, time.time() if now is None else now)
 
+    def may_sign(self, proposal: Proposal) -> bool:
+        # A reserved retry may cross a policy change, pause or night boundary.
+        # Keep the reservation counted for everyone else while checking it once here.
+        with self._db() as db:
+            db.execute("BEGIN")
+            row = db.execute("SELECT verdict FROM decisions WHERE proposal_id=?", (proposal.id,)).fetchone()
+            return bool(row and row["verdict"] == "reserved"
+                        and not self._violations(db, proposal, time.time(), exclude=proposal.id))
+
     def decide(
         self,
         proposal: Proposal,
@@ -171,7 +255,9 @@ class Store:
                 "INSERT INTO payments VALUES(?,?,?,?)",
                 [(proposal.id, p.address, p.amount_zat, p.memo) for p in proposal.payments],
             )
-            self._log(db, verdict, {"proposal": proposal.id, "zat": proposal.total_zat,
+            version, rules = self._policy(db)
+            self._record_outcome(db, verdict, now, rules)
+            self._log(db, verdict, {"proposal": proposal.id, "policy": version, "zat": proposal.total_zat,
                                     "reasons": reasons}, now)
             return verdict
 
@@ -258,6 +344,8 @@ class Store:
                     "WHERE proposal_id=?", d["proposal_id"])
             return {
                 "frozen": self._frozen(db),
+                "pause_until": self._pause(db),
+                "pending_policy": bool(db.execute("SELECT 1 FROM policy_requests WHERE state='pending'").fetchone()),
                 "usage": self._usage(db, now),
                 "recipients": rows("SELECT * FROM recipients ORDER BY label"),
                 "requests": rows("SELECT * FROM requests WHERE confirmed_by IS NULL ORDER BY id"),

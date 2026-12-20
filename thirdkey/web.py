@@ -18,6 +18,7 @@ from fastapi.templating import Jinja2Templates
 
 from thirdkey.policy import zec
 from thirdkey.service import Service
+from thirdkey.studio import mount_studio
 from thirdkey.store import NotAllowed, Store
 
 log = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 COOKIE = "thirdkey_session"
 
 
-def create_app(store: Store, service: Service, codes: dict[str, str], poll_seconds: float = 0) -> FastAPI:
+def create_app(store: Store, service: Service, codes: dict[str, str], poll_seconds: float = 0, *, infer=None) -> FastAPI:
     sessions: dict[str, str] = {}
     signer = {"ok": None}
 
@@ -59,7 +60,7 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
     def board(request: Request, name: str, error: str = "", status: int = 200):
         return templates.TemplateResponse(request, name, {
             "me": who(request), "error": error, "limits": store.limits, "signer_ok": signer["ok"],
-            "ai_on": service.infer is not None, "fee": store.fee,
+            "ai_on": infer is not None, "fee": store.fee,
             "audit_ok": store.audit_intact(), "now": time.time(), **store.snapshot(),
         }, status_code=status)
 
@@ -100,6 +101,7 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
 
     @app.post("/logout")
     def logout(request: Request):
+        previews.pop(request.cookies.get(COOKIE, ""), None)
         sessions.pop(request.cookies.get(COOKIE, ""), None)
         return RedirectResponse("/", 303)
 
@@ -119,4 +121,5 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
     def confirm(request: Request, request_id: int):
         return act(request, lambda me: store.confirm(request_id, me))
 
+    previews = mount_studio(app, templates, store, who, COOKIE, infer)
     return app

@@ -30,15 +30,6 @@ class FakeSigner:
         self.refused.append(pid)
 
 
-class FakeAI:
-    def __init__(self, suspicious=False):
-        self.suspicious, self.calls = suspicious, 0
-
-    async def __call__(self, prompt):
-        self.calls += 1
-        return {"description": json.dumps({"suspicious": self.suspicious, "reason": "r"})}
-
-
 def pay(pid, zat=60, to="good"):
     return Proposal(pid, "x", (Payment(to, zat),))
 
@@ -50,59 +41,53 @@ def store(tmp_path):
     return s
 
 
-def tick(store, signer, ai):
-    asyncio.run(Service(store, signer, ai).tick())
+def tick(store, signer):
+    asyncio.run(Service(store, signer).tick())
 
 
 def test_good_payment_is_signed_once(store):
-    signer, ai = FakeSigner(pay(A)), FakeAI()
-    tick(store, signer, ai)
-    tick(store, signer, ai)
-    assert signer.signed == [A] and ai.calls == 1 and store.verdict(A) == "signed"
-
-
-def test_rule_violation_never_reaches_the_ai(store):
-    signer, ai = FakeSigner(pay(A, to="evil")), FakeAI()
-    tick(store, signer, ai)
-    assert signer.signed == [] and signer.refused == [A] and ai.calls == 0
-
-
-def test_fooled_ai_cannot_break_the_daily_limit(store):
-    signer = FakeSigner(pay(A), pay(B), pay(C))
-    tick(store, signer, FakeAI(suspicious=False))
-    assert signer.signed == [A, B] and signer.refused == [C]
-
-
-def test_suspicious_payment_goes_to_people(store):
     signer = FakeSigner(pay(A))
-    tick(store, signer, FakeAI(suspicious=True))
-    assert signer.signed == [] and store.verdict(A) == "refused"
+    tick(store, signer)
+    tick(store, signer)
+    assert signer.signed == [A] and store.verdict(A) == "signed"
+
+
+def test_local_rules_refuse_unknown_address(store):
+    signer = FakeSigner(pay(A, to="evil"))
+    tick(store, signer)
+    assert signer.signed == [] and signer.refused == [A]
+
+
+def test_local_service_cannot_break_the_daily_limit(store):
+    signer = FakeSigner(pay(A), pay(B), pay(C))
+    tick(store, signer)
+    assert signer.signed == [A, B] and signer.refused == [C]
 
 
 def test_crash_after_reserve_keeps_the_money_counted_and_retries(store):
     signer = FakeSigner(pay(A))
     signer.broken.add(A)
-    tick(store, signer, FakeAI())
+    tick(store, signer)
     assert store.verdict(A) == "reserved" and store.snapshot()["usage"].day_zat == 60
     signer.broken.clear()
-    tick(store, signer, FakeAI())
+    tick(store, signer)
     assert store.verdict(A) == "signed" and store.snapshot()["usage"].day_zat == 60
 
 
 def test_freeze_stops_a_retry(store):
     signer = FakeSigner(pay(A))
     signer.broken.add(A)
-    tick(store, signer, FakeAI())
+    tick(store, signer)
     signer.broken.clear()
     store.freeze("director")
-    tick(store, signer, FakeAI())
+    tick(store, signer)
     assert signer.signed == []
 
 
 def test_one_broken_proposal_does_not_block_the_next(store):
     signer = FakeSigner(pay(A), pay(B))
     signer.broken.add(A)
-    tick(store, signer, FakeAI())
+    tick(store, signer)
     assert signer.signed == [B]
 
 
@@ -139,7 +124,7 @@ def test_bad_id_and_failed_command_are_errors(tmp_path):
 
 def test_without_ai_the_rules_still_hold_and_the_record_says_so(store):
     signer = FakeSigner(pay(A), pay(B), pay(C), pay("d" * 32, zat=1, to="evil"))
-    tick(store, signer, None)
+    tick(store, signer)
     assert signer.signed == [A, B] and signer.refused == [C, "d" * 32]
     assert all(d["ai"] == {"off": True} for d in store.snapshot()["decisions"])
 
@@ -154,14 +139,14 @@ def paid_store(tmp_path):
 
 def test_unpaid_key_signs_only_its_own_fee(paid_store):
     signer = FakeSigner(pay(A), pay(B, zat=5, to="feeaddr"))
-    tick(paid_store, signer, FakeAI())
+    tick(paid_store, signer)
     assert signer.refused == [A] and signer.signed == [B]
     # A signature is not a payment: the fee counts only once it is on the chain.
     signer.waiting = [pay(C)]
-    tick(paid_store, signer, FakeAI())
+    tick(paid_store, signer)
     assert C in signer.refused
     signer.waiting, signer.sent = [pay("d" * 32)], [pay(B, zat=5, to="feeaddr")]
-    tick(paid_store, signer, FakeAI())
+    tick(paid_store, signer)
     assert signer.signed == [B, "d" * 32]
 
 

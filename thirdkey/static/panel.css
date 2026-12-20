@@ -21,3 +21,16 @@ label{display:block;font-weight:600;margin-top:14px}input{font:inherit;width:100
 .login{max-width:380px;margin:12vh auto 0}.login h1{font-size:34px}
 @media(max-width:600px){.decisions li,.recipients li{grid-template-columns:1fr;gap:4px}}
 .fee code{margin:6px 0 12px}
+a{color:var(--yes);font-weight:600}
+.studio-link{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding-top:16px}
+.studio h1{font-size:30px;margin:26px 0 6px}
+.policies{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px}
+.studio section{border:1px solid var(--line);padding:20px;background:white;border-radius:12px;margin:20px 0 0;min-width:0;overflow-wrap:anywhere}
+.studio .proposal{border-color:var(--gold);background:#fffdf6}
+.studio small{letter-spacing:.08em;color:var(--yes);font-size:12px;font-weight:700}
+.studio button,.studio h2{margin:10px 6px 8px 0}
+.studio .rule{padding:8px 0;border-top:1px solid var(--line)}
+.studio textarea,.studio pre{padding:12px;width:100%;border-radius:8px;background:var(--paper)}
+.studio textarea{font:inherit;resize:vertical;border:1px solid #8b9a94}
+.studio pre{white-space:pre-wrap;font-size:13px}
+.studio summary{cursor:pointer;color:var(--yes);margin:10px 0}

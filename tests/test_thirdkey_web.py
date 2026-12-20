@@ -12,7 +12,7 @@ CODES = {"director": "director-code-1", "accountant": "accountant-code-2"}
 @pytest.fixture
 def world(tmp_path):
     store = Store(tmp_path / "k.sqlite", Limits(100, 150, 400, 150, 10), cooldown=0)
-    app = create_app(store, Service(store, None, None), CODES)
+    app = create_app(store, Service(store, None), CODES)
 
     def person(who):
         c = TestClient(app)
@@ -61,16 +61,16 @@ def test_memo_is_escaped(world):
 
 def test_panel_says_when_ai_review_is_off(world):
     store, _, person = world
-    assert "AI review is off" in person("director").get("/").text
-    c = TestClient(create_app(store, Service(store, None, lambda prompt: None), CODES))
+    assert "Policy AI is off" in person("director").get("/").text
+    c = TestClient(create_app(store, Service(store, None), CODES, infer=lambda prompt: None))
     c.post("/login", data={"code": CODES["director"]})
     page = c.get("/").text
-    assert "Decisions" in page and "AI review is off" not in page
+    assert "Decisions" in page and "Policy AI is off" not in page
 
 
 def test_panel_shows_the_fee_and_asks_for_its_address(tmp_path):
     store = Store(tmp_path / "f.sqlite", Limits(100, 150, 400, 150, 10), cooldown=0, fee=Fee("u1fee", 5, 30))
-    c = TestClient(create_app(store, Service(store, None, None), CODES))
+    c = TestClient(create_app(store, Service(store, None), CODES))
     c.post("/login", data={"code": CODES["director"]})
     page = c.get("/").text
     assert "Due now" in page and "Ask to approve this address" in page

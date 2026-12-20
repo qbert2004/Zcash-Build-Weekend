@@ -1,14 +1,16 @@
-<section class="state {{ 'frozen' if frozen else 'armed' }}">
+<section class="state {{ 'frozen' if frozen or pause_until > now else 'armed' }}">
   <div>
-    <h2>{{ "Key frozen" if frozen else "Key is on" }}</h2>
-    <p>{% if frozen %}Nothing is signed until both people agree.{% else %}Signs payments that pass every rule.{% endif %}
-    {% if not ai_on %}<strong>AI review is off, only the coded rules decide.</strong>{% endif %}
+    <h2>{{ "Key frozen" if frozen else "Key paused" if pause_until > now else "Key is on" }}</h2>
+    <p>{% if frozen %}Nothing is signed until both people agree.{% elif pause_until > now %}Paused until {{ pause_until|when }}.{% else %}All payment checks run locally.{% endif %}
+    {% if not ai_on %}<strong>Policy AI is off.</strong>{% endif %}
     {% if signer_ok == False %}<strong>The signer is not answering, so nothing is being signed.</strong>{% endif %}
     {% if not audit_ok %}<strong>The audit log has been changed by hand.</strong>{% endif %}</p>
   </div>
   {% if frozen %}<form method="post" action="/unfreeze"><button>Ask to turn on</button></form>
   {% else %}<form method="post" action="/freeze"><button class="stop">Freeze now</button></form>{% endif %}
 </section>
+<div class="studio-link"><a href="/policies">AI Policy Studio &rarr;</a>
+  {% if pending_policy %}<b>Policy awaiting accountant confirmation</b>{% else %}<small>Compile and audit rules with Overpay</small>{% endif %}</div>
 <section class="meters">
   {% for name, used, cap in [("Last 24 hours", usage.day_zat, limits.daily_zat), ("Last 7 days", usage.week_zat, limits.weekly_zat)] %}
   <div><span>{{ name }}</span><b>{{ used|zec }}</b><small>of {{ cap|zec }}</small>
@@ -35,7 +37,7 @@
     <p>{{ d.payments|map(attribute="memo")|select|join("; ") }}</p>
     {% for r in d.reasons %}<p class="why">{{ r }}</p>{% endfor %}
     {% if d.verdict == "signed" and d.ai.reason %}<p class="why">AI: {{ d.ai.reason }}</p>{% endif %}
-    {% if d.verdict == "signed" and d.ai.off %}<p class="note">Signed by rules only, without AI review.</p>{% endif %}
+    {% if d.verdict == "signed" and d.ai.off %}<p class="note">Checked locally.</p>{% endif %}
     {% if d.verdict == "refused" %}<p class="note">Both people can still approve it in Zafe.</p>{% endif %}</div>
     <time>{{ d["at"]|when }}</time></li>{% endfor %}</ol></section>
 <section><h2>Approved recipients</h2>
