@@ -23,7 +23,9 @@ settle() {
 }
 # Zafe reuses notes of a closed payment 10 blocks after they move, 30 under NU7 as on this chain.
 mine() { "$THS" --name "$ZAFE_REGTEST_NAME" mine 32 >/dev/null; settle; }
-propose() { m "$1" propose --to "$2" --amount "$3" --memo "$4" | awk '{print $2}'; }
+# Every proposal uses up nonces that each member prepared in advance. The Zafe app refills them, here we ask.
+refill() { m director pool >/dev/null & local d=$!; m accountant pool >/dev/null & wait $d $!; }
+propose() { refill; m "$1" propose --to "$2" --amount "$3" --memo "$4" | awk '{print $2}'; }
 sends() { m accountant send "$1" > "$LIVE_WORK/out" 2>&1; }
 stopped() { if sends "$1"; then cat "$LIVE_WORK/out"; echo "FAIL: money left"; exit 1; fi; echo "not sent: $(tail -1 "$LIVE_WORK/out")"; }
 

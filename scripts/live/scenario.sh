@@ -10,7 +10,10 @@ say() { printf '%s\t%s\n' "$1" "$2"; }
 zec() { awk -v z="$1" 'BEGIN { s = sprintf("%.8f", z / 1e8); sub(/0+$/, "", s); sub(/\.$/, "", s); print s " ZEC" }'; }
 create() {
   if ! P=$(propose "$@" 2> "$LIVE_WORK/err") || [[ -z "$P" ]]; then
-    say fail "Zafe did not create the payment: $(tail -1 "$LIVE_WORK/err" | sed 's/^Error: //')"; exit 0
+    if grep -qE 'same notes|unreserved funds' "$LIVE_WORK/err"; then
+      say fail "An earlier open payment still holds the money. Finish or cancel it on this page or in Overview, then try again"
+    else say fail "Zafe did not create the payment: $(tail -1 "$LIVE_WORK/err" | sed 's/^Error: //')"; fi
+    exit 0
   fi
 }
 answer() { wait_key "$1" || { say fail "ThirdKey did not answer in two minutes"; exit 0; }; }

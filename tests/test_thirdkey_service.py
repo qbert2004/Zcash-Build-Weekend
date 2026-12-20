@@ -17,6 +17,12 @@ A, B, C = "a" * 32, "b" * 32, "c" * 32
 class FakeSigner:
     def __init__(self, *proposals):
         self.waiting, self.sent, self.signed, self.refused, self.broken = list(proposals), [], [], [], set()
+        self.refills = 0
+
+    def refill(self):
+        self.refills += 1
+        if "refill" in self.broken:
+            raise SignerError("no relay")
 
     def proposals(self):
         return self.waiting, self.sent
@@ -197,3 +203,18 @@ def test_fee_is_credited_once_and_runs_out(paid_store):
 def test_fee_cannot_be_bundled_with_another_payment(paid_store):
     both = Proposal(A, "x", (Payment("feeaddr", 5), Payment("good", 60)))
     assert "fee is due" in paid_store.check(both)[0]
+
+
+def test_stock_of_signatures_is_refilled_at_start_and_after_each_new_payment(store):
+    signer = FakeSigner()
+    service = Service(store, signer, FakeAI())
+    passes = lambda n=1: [asyncio.run(service.tick()) for _ in range(n)]
+    passes(3)
+    assert signer.refills == 1, "once at the start"
+    signer.waiting = [pay(A), pay(B, to="evil")]
+    passes(3)
+    assert signer.refills == 2 and signer.signed and signer.refused == [B]
+    signer.broken.add("refill")
+    signer.waiting.append(pay(C, zat=1))
+    passes(2)
+    assert signer.refills == 4 and C in signer.signed, "a failed refill is repeated and stops nothing"

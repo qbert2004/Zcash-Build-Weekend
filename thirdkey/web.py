@@ -68,7 +68,12 @@ def sentence(event: str, data: dict) -> str:
     }.get(event, event)
 
 
-def outcome(decision: dict, network: dict[str, dict]) -> tuple[str, str] | None:
+def stuck(decision: dict, seen: dict, now: float) -> bool:
+    """Both people signed, but the payment never left. Sending takes seconds, so after two minutes it will not."""
+    return seen["status"] == "Approved" and seen["signatures"] >= 2 and now - decision["at"] > 120
+
+
+def outcome(decision: dict, network: dict[str, dict], now: float = 0) -> tuple[str, str] | None:
     """What became of the payment in the vault, apart from what ThirdKey decided."""
     seen = network.get(decision["proposal_id"])
     if not seen:
@@ -78,24 +83,28 @@ def outcome(decision: dict, network: dict[str, dict]) -> tuple[str, str] | None:
     if seen["status"] == "Broadcast":
         return "paid", "Paid by the two people" if decision["verdict"] == "refused" else "Paid"
     if seen["status"] in ("Open", "Approved"):
+        if stuck(decision, seen, now):
+            return "due", "Signed, but never sent"
         both = seen["signatures"] >= 2
         return "open", "Both signatures are in, sending" if both else f"Waiting, {seen['signatures']} of 2 signatures"
     return "closed", "Closed, no money moved"
 
 
-def still_open(decisions: list[dict], network: dict[str, dict], demo: Demo) -> list[dict]:
-    """Payments that ThirdKey did not sign and that the two people can still approve together."""
+def still_open(decisions: list[dict], network: dict[str, dict], demo: Demo, now: float = 0) -> list[dict]:
+    """Payments that the two people can still approve together, or must cancel because they hold money."""
     found = []
     for d in decisions:
         seen = network.get(d["proposal_id"])
-        if (not seen or seen["status"] not in ("Open", "Approved") or seen["signatures"] >= 2
-                or d["verdict"] == "signed" or d["proposal_id"] in demo.closed
-                or (d["verdict"] == "reserved" and demo.running)):
+        if not seen or seen["status"] not in ("Open", "Approved") or d["proposal_id"] in demo.closed:
+            continue
+        left = stuck(d, seen, now) and not demo.running
+        if not left and (seen["signatures"] >= 2 or d["verdict"] == "signed"
+                         or (d["verdict"] == "reserved" and demo.running)):
             continue
         votes = {who: "yes" if member in seen["approved"] else "no" if member in seen["declined"] else ""
                  for who, member in demo.members.items()}
         author = next((who for who, member in demo.members.items() if member == seen["author"]), "")
-        found.append({**d, "votes": votes, "author": author})
+        found.append({**d, "votes": votes, "author": author, "stuck": left})
     return found
 
 
@@ -206,13 +215,13 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
         data = store.snapshot()
         network = getattr(service.signer, "network", {})
         for d in data["decisions"]:
-            d["outcome"] = outcome(d, network)
+            d["outcome"] = outcome(d, network, 0 if demo and demo.running else store.now())
             d["txid"] = (network.get(d["proposal_id"]) or {}).get("txid")
         by_id = {d["proposal_id"]: d for d in data["decisions"]}
         report = store.last_report()
         findings = [{**f, "payments": [by_id[i] for i in f["ids"] if i in by_id]}
                     for f in (report or {}).get("findings", [])]
-        waiting = still_open(data["decisions"], network, demo) if demo else []
+        waiting = still_open(data["decisions"], network, demo, store.now()) if demo else []
         for d in waiting:
             d["hints"] = [f for f in findings if d["proposal_id"] in f["ids"]]
         warnings = store.letter_warnings()
@@ -415,10 +424,12 @@ def create_app(store: Store, service: Service, codes: dict[str, str], poll_secon
         def answer(request: Request, proposal_id: str, word: str):
             def change(me: str) -> None:
                 network = getattr(service.signer, "network", {})
-                d = next((d for d in still_open(store.snapshot()["decisions"], network, demo)
+                d = next((d for d in still_open(store.snapshot()["decisions"], network, demo, store.now())
                           if d["proposal_id"] == proposal_id), None)
                 if not d or word not in ("approve", "decline"):
                     raise NotAllowed("This payment is no longer open")
+                if d["stuck"] and (word == "approve" or d["author"] != me):
+                    raise NotAllowed(f"Only the {d['author'] or 'person who created it'} can cancel this payment")
                 if word == "approve" and d["votes"].get(me) == "yes":
                     raise NotAllowed("You have already signed this payment. The other person must approve it")
                 started(demo.answer(me, proposal_id, "cancel" if word == "decline" and d["author"] == me else word))

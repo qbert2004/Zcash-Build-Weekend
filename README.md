@@ -206,6 +206,8 @@ Overpay accepted our token but rejected every order, see [Limitations](#limitati
 - An AI report cannot sign, approve or change a limit. A finding that does not point to a real payment is
   dropped, so the AI cannot invent one. Unapproved addresses reach it only as "unapproved address 1".
 - The amount is reserved before signing, so a crash cannot leave a signature uncounted.
+- Zafe signs in one step from a stock of one-time nonces, enough for about 16 payments. ThirdKey refills its own
+  stock after every new payment. A payment that got both signatures but was not sent is shown and can be cancelled.
 - A payment cannot be swapped after approval. Zafe keeps it under its hash and rejects a second payment with the
   same id.
 - The website accepts orders only from its own pages, cannot be framed, runs no foreign scripts, and lets people

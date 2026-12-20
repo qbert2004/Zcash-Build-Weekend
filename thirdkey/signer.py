@@ -80,5 +80,10 @@ class ZafeSigner:
         if "approved and signed" not in out:
             raise SignerError("approve: no signature was produced")
 
+    def refill(self) -> None:
+        """Zafe signs at once from a stock of one-time nonces that each member prepares in advance. Every proposal
+        uses some, and the stock lasts for about 16. The app refills it by itself, a headless member must ask."""
+        self._run("pool")
+
     def refuse(self, proposal_id: str) -> None:
         self._run("reject", self._checked(proposal_id))

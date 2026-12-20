@@ -115,13 +115,14 @@ def test_demo_clock_ends_the_waiting_period_and_the_day(lab, tmp_path):
 
 
 def test_outcome_tells_what_the_vault_did():
-    signed, refused = {"proposal_id": "1", "verdict": "signed"}, {"proposal_id": "1", "verdict": "refused"}
+    signed, refused = ({"proposal_id": "1", "verdict": v, "at": 1000} for v in ("signed", "refused"))
     seen = lambda status: {"1": {"status": status, "signatures": 1, "block": 7}}
     assert outcome(signed, {"1": {"status": "Broadcast", "signatures": 2, "block": None}})[1].startswith("Sent")
     assert outcome(signed, seen("Broadcast"))[1] == "Paid"
     assert outcome(refused, seen("Broadcast"))[1] == "Paid by the two people"
     assert outcome(refused, seen("Open"))[1] == "Waiting, 1 of 2 signatures"
-    assert outcome(refused, {"1": {"status": "Approved", "signatures": 2}})[1].startswith("Both")
+    assert outcome(refused, {"1": {"status": "Approved", "signatures": 2}}, 1060)[1].startswith("Both")
+    assert outcome(signed, {"1": {"status": "Approved", "signatures": 2}}, 1200)[1] == "Signed, but never sent"
     assert outcome(refused, seen("Rejected"))[0] == "closed"
     assert outcome(signed, {}) is None
 
@@ -208,3 +209,27 @@ def test_address_of_a_real_wallet_is_explained(tmp_path):
     assert not demo.title and store.snapshot()["requests"] == []
     client.post("/recipients", data={"address": stranger, "label": "New supplier"})
     assert len(store.snapshot()["requests"]) == 1
+
+
+def test_signed_but_never_sent_payment_can_be_cancelled_by_its_author(lab):
+    store, demo, _, script = lab
+    store.confirm(store.ask("recipient", "director", SHOP, "Print shop"), "accountant")
+    store.decide(Proposal(PID, "d", (Payment(SHOP, 5),)), now=store.now() + DAY)
+    store.move_clock(DAY + 600)
+    demo.members = {"director": "d", "accountant": "c"}
+
+    class Vault:
+        network = {PID: {"status": "Approved", "signatures": 2, "txid": None, "block": None, "author": "d",
+                         "approved": ["d", "bot"], "declined": []}}
+    client = TestClient(create_app(store, Service(store, Vault(), None), CODES, demo=demo))
+    decision = store.snapshot()["decisions"][0]
+    assert not still_open([decision], Vault.network, demo, decision["at"] + 10), "it may still be on its way"
+    client.post("/demo/enter/accountant")
+    page = client.get("/app/overview").text
+    assert "Signed, but never sent" in page and "The director can cancel it" in page
+    assert client.post(f"/demo/payments/{PID}/decline").status_code == 400 and not demo.title
+    client.post("/demo/enter/director")
+    assert client.post(f"/demo/payments/{PID}/approve").status_code == 400
+    client.post(f"/demo/payments/{PID}/decline")
+    finish(demo)
+    assert (script.parent / "scenario.py.args").read_text().split() == ["cancel", "director", PID]

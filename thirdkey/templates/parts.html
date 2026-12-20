@@ -18,7 +18,12 @@
 {% macro meter(name, used, cap) %}<div class="meter"><span>{{ name }}</span><b>{{ used|zec }}</b>
   <progress max="{{ cap }}" value="{{ used }}" aria-label="{{ name }}"></progress><small>of {{ cap|zec }}</small></div>{% endmacro %}
 {% macro about(payments) %}{% if payments %}<details><summary>{{ payments|length }} {{ "payment" if payments|length == 1 else "payments" }}</summary><ul>{% for d in payments %}<li>{{ d.total_zat|zec }} to {% for p in d.payments %}{{ p.label or (p.address|short) }}{{ ", " if not loop.last }}{% endfor %}, {{ "refused" if d.verdict == "refused" else "signed" }}, {{ d["at"]|when }}</li>{% endfor %}</ul></details>{% endif %}{% endmacro %}
-{% macro approvals(open, me, busy) %}{% for title, mine in (("Needs your approval", false), ("Waiting for the other person", true)) %}
+{% macro approvals(all, me, busy) %}{% set dead = all|selectattr("stuck")|list %}{% set open = all|rejectattr("stuck")|list %}
+{% if dead %}<section class="card ask"><h2>Signed, but never sent</h2><ul>{% for d in dead %}<li><div>
+  <b>{{ d.total_zat|zec }} to {% for p in d.payments %}{{ p.label or "an address that is not approved" }}{{ ", " if not loop.last }}{% endfor %}</b> <small>asked by the {{ d.author }}</small>
+  <p>No money moved, but this payment still holds a part of it. Cancel it and create it again.</p></div>
+  <div class="pair">{% if d.author == me %}<form method="post" action="/demo/payments/{{ d.proposal_id }}/decline"><button {% if busy %}disabled{% endif %}>Cancel payment</button></form>{% else %}<small>The {{ d.author }} can cancel it</small>{% endif %}</div></li>{% endfor %}</ul></section>{% endif %}
+{% for title, mine in (("Needs your approval", false), ("Waiting for the other person", true)) %}
 {% set rows = open|selectattr("votes." ~ me, "equalto", "yes")|list if mine else open|rejectattr("votes." ~ me, "equalto", "yes")|list %}
 {% if rows %}<section class="card ask"><h2>{{ title }}</h2><ul>{% for d in rows %}<li><div>
   <b>{{ d.total_zat|zec }} to {% for p in d.payments %}{{ p.label or "an address that is not approved" }}{{ ", " if not loop.last }}{% endfor %}</b>

@@ -21,6 +21,7 @@ class Signer(Protocol):
     def proposals(self) -> tuple[list[Proposal], list[Proposal]]: ...
     def sign(self, proposal_id: str) -> None: ...
     def refuse(self, proposal_id: str) -> None: ...
+    def refill(self) -> None: ...
 
 
 class Service:
@@ -38,17 +39,25 @@ class Service:
         self.infer = infer
         self.analyst = analyst
         self.analysing = False
+        self._refill = True
         self._lock = asyncio.Lock()
 
     async def tick(self) -> None:
         async with self._lock:
             waiting, sent = await asyncio.to_thread(self.signer.proposals)
             self.store.credit_fees(sent)
+            self._refill = self._refill or any(self.store.verdict(p.id) is None for p in waiting)
             for proposal in waiting:
                 try:
                     await self._handle(proposal)
                 except SignerError as e:
                     log.warning("proposal %s: %s", proposal.id, e)
+            if self._refill:  # after the signing, so it delays nothing
+                try:
+                    await asyncio.to_thread(self.signer.refill)
+                    self._refill = False
+                except SignerError as e:
+                    log.warning("refill: %s", e)
 
     def facts(self) -> list[dict]:
         network = getattr(self.signer, "network", {})
