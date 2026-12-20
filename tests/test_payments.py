@@ -309,13 +309,69 @@ def account():
     return asyncio.run(database.ai_account(main.AI_TRIAL_INVOICES))
 
 
-def test_trial_ai_invoices_run_out(shop, monkeypatch):
+def invoice_count(shop):
+    return len(asyncio.run(database.list_invoices()))
+
+
+def test_without_ai_invoices_the_merchant_enters_the_total(shop, monkeypatch):
     monkeypatch.setattr(main, "AI_TRIAL_INVOICES", 2)
-    invoices = [new_invoice(shop) for _ in range(3)]
+    assert [new_invoice(shop)["ai_used"] for _ in range(2)] == [True, True]
+    sale = {"description": "Americano 900, two cookies 300 each"}
+    page = shop.post("/create", data=sale)
+    assert page.status_code == 422 and 'name="total_kzt"' in page.text and sale["description"] in page.text
+    assert invoice_count(shop) == 2
+
+    location = shop.post("/create", data={**sale, "total_kzt": "1 500"}).headers["location"]
+    invoice = shop.get("/api" + location).json()
+    assert D(invoice["total_kzt"]) == 1500 and D(invoice["payment_zec"]) == D("0.015")
+    assert not invoice["ai_used"] and "Created without AI" in shop.get(location).text
     assert shop.ai_calls == ["parse", "parse"]
-    assert [i["ai_used"] for i in invoices] == [True, True, False]
-    assert "Parsed without AI" in shop.get(f"/invoice/{invoices[2]['id']}").text
-    assert D(invoices[2]["payment_zec"]) == D("0.01")  # the simple parser still prices it
+
+
+@pytest.mark.parametrize("error, status", [(main.InvoiceParseError, 422), (main.AiUnavailable, 503)])
+def test_ai_failure_creates_no_invoice(shop, monkeypatch, error, status):
+    async def fail(_description):
+        raise error("rejected")
+
+    monkeypatch.setattr(main, "parse_invoice_description", fail)
+    page = shop.post("/create", data={"description": "coffee 900 KZT"})
+    assert page.status_code == status and 'name="total_kzt"' in page.text
+    assert invoice_count(shop) == 0
+
+
+def test_no_exchange_rate_creates_no_invoice(shop, monkeypatch):
+    async def fail():
+        raise main.RateUnavailable("offline")
+
+    monkeypatch.setattr(main, "get_zec_kzt_rate", fail)
+    assert shop.post("/create", data={"description": "coffee 900 KZT"}).status_code == 503
+    assert shop.post("/ai-pack/buy").status_code == 503
+    assert shop.get("/api/rate").status_code == 503
+    assert shop.ai_calls == [] and invoice_count(shop) == 0
+
+
+@pytest.mark.parametrize("bad", [
+    {"merchant_name": "A" * 61}, {"merchant_name": "A" * 3000}, {"customer_name": "A" * 61},
+    {"description": "   "}, {"description": "x" * 2001},
+    {"total_kzt": "0"}, {"total_kzt": "-5"}, {"total_kzt": "NaN"}, {"total_kzt": "1e30"}, {"total_kzt": "1,500"},
+])
+def test_bad_input_is_refused_politely(shop, bad):
+    assert shop.post("/create", data={"description": "coffee 900 KZT", **bad}).status_code == 400
+    assert shop.ai_calls == [] and invoice_count(shop) == 0
+
+
+@pytest.mark.parametrize("letter", ["A", "Ж", "☕", "😀", "&"])
+def test_longest_allowed_name_fits_in_the_qr_code(shop, letter):
+    # A real unified address is about 110 characters; shielded ones can reach 220.
+    async def long_address(_wallet=None):
+        return "utest1" + "q" * 214
+
+    main_new_address, main._new_address = main._new_address, long_address
+    try:
+        response = shop.post("/create", data={"description": "coffee 900 KZT", "merchant_name": letter * 60})
+    finally:
+        main._new_address = main_new_address
+    assert response.status_code == 303
 
 
 def test_ai_pack_is_paid_to_zecpay_and_adds_ai_invoices(shop, monkeypatch):

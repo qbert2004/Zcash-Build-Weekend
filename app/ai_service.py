@@ -28,6 +28,7 @@ Rules:
 - If a total is given without items, create one item with that total
 - Quantities must be positive integers
 - Prices must be positive numbers
+- Never invent a price. If any item has no price, return an empty items list
 - Keep descriptions concise but clear"""
 
 RECEIPT_PROMPT = """Generate a brief, professional payment receipt for this invoice.
@@ -42,39 +43,44 @@ Payment: {payment_zec} ZEC
 Write a short, friendly receipt confirmation (3-4 sentences) mentioning the merchant, total paid, and that it was a private Zcash payment. Do not use markdown. Keep it under 100 words."""
 
 
+class InvoiceParseError(Exception):
+    """The AI gave no usable items. The caller must ask the merchant, never guess a price."""
+
+
+class AiUnavailable(InvoiceParseError):
+    """Overpay did not answer, so the merchant's text is not to blame."""
+
+
 async def parse_invoice_description(description: str) -> tuple[list[LineItem], float]:
     """Parse a natural language description into structured line items.
 
-    Returns (items, ai_cost_cents).
-    Falls back to a single line item if AI parsing fails.
+    Returns (items, ai_cost_cents). Raises InvoiceParseError if the AI is unavailable or any
+    item lacks a valid quantity or price.
     """
-    prompt = INVOICE_PARSE_PROMPT.format(description=description)
-
     try:
-        result = await infer(prompt)
-        text = result.get("description", "")
-        cost = result.get("cost", 0)
+        result = await infer(INVOICE_PARSE_PROMPT.format(description=description))
+    except OverpayError as error:
+        raise AiUnavailable(str(error)) from error
 
-        json_match = re.search(r"\{[\s\S]*\}", text)
-        if not json_match:
-            return _fallback_parse(description), 0
+    json_match = re.search(r"\{[\s\S]*\}", result.get("description") or "")
+    if not json_match:
+        raise InvoiceParseError("The AI answer has no JSON")
+    try:
+        items = [_line_item(raw) for raw in json.loads(json_match.group())["items"]]
+    except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError) as error:
+        raise InvoiceParseError(f"The AI answer is not a valid invoice: {error!r}") from error
+    if not items:
+        raise InvoiceParseError("The AI found no items with prices")
+    return items, result.get("cost") or 0
 
-        data = json.loads(json_match.group())
-        items = []
-        for raw in data.get("items", []):
-            items.append(LineItem(
-                description=str(raw.get("description", "Item")),
-                quantity=max(1, int(raw.get("quantity", 1))),
-                unit_price_kzt=Decimal(str(max(0, float(raw.get("unit_price_kzt", 0))))),
-            ))
 
-        if not items:
-            return _fallback_parse(description), cost
-
-        return items, cost
-
-    except (OverpayError, json.JSONDecodeError, KeyError, ValueError):
-        return _fallback_parse(description), 0
+def _line_item(raw: dict) -> LineItem:
+    quantity, price = Decimal(str(raw["quantity"])), Decimal(str(raw["unit_price_kzt"]))
+    if not (quantity.is_finite() and quantity >= 1 and quantity == int(quantity)):
+        raise ValueError(f"bad quantity {quantity}")
+    if not (price.is_finite() and price > 0):
+        raise ValueError(f"bad price {price}")
+    return LineItem(description=str(raw["description"]), quantity=int(quantity), unit_price_kzt=price)
 
 
 async def generate_receipt_text(
@@ -100,21 +106,6 @@ async def generate_receipt_text(
     )
     try:
         result = await infer(prompt)
-        return result.get("description", "Payment confirmed. Thank you!")
+        return result.get("description") or "Payment confirmed. Thank you!"
     except OverpayError:
         return f"Payment of {payment_zec} ZEC confirmed for invoice #{invoice_id}. Thank you for using ZecPay AI!"
-
-
-def _fallback_parse(description: str) -> list[LineItem]:
-    """Extract a price from text or return a placeholder item."""
-    price_match = re.search(r"(\d[\d\s,.]*)\s*(?:kzt|тг|тенге|₸)", description, re.IGNORECASE)
-    if price_match:
-        price_str = price_match.group(1).replace(" ", "").replace(",", ".")
-        try:
-            price = Decimal(price_str)
-            if price > 0:
-                return [LineItem(description=description[:100], quantity=1, unit_price_kzt=price)]
-        except Exception:
-            pass
-
-    return [LineItem(description=description[:100], quantity=1, unit_price_kzt=Decimal("1000"))]

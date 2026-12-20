@@ -10,7 +10,7 @@ import asyncio
 from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
@@ -22,12 +22,12 @@ _APP_DIR = Path(__file__).resolve().parent
 
 from app import database as db
 from app import overpay_client, payments, zecd_client
-from app.ai_service import _fallback_parse, generate_receipt_text, parse_invoice_description
+from app.ai_service import AiUnavailable, InvoiceParseError, generate_receipt_text, parse_invoice_description
 from app.config import (
     AI_PACK_INVOICES, AI_PACK_PRICE_ZEC, AI_TRIAL_INVOICES, DEMO_MODE, INVOICE_TTL_MINUTES,
     OVERPAY_TOKEN, PAYMENT_POLL_SECONDS, ZECD_ZECPAY_WALLET,
 )
-from app.exchange import get_zec_kzt_rate, kzt_to_zec
+from app.exchange import RateUnavailable, get_zec_kzt_rate, kzt_to_zec
 from app.models import CreateInvoiceRequest, InvoiceData, InvoiceStatus, LineItem
 from app.zcash_utils import (
     build_zip321_uri,
@@ -66,6 +66,13 @@ app.mount("/static", StaticFiles(directory=str(_APP_DIR / "static")), name="stat
 templates = Jinja2Templates(directory=str(_APP_DIR / "templates"))
 templates.env.globals["demo_mode"] = DEMO_MODE
 
+# Longer text would not fit in the payment QR code or is not a sale description.
+_MAX_NAME, _MAX_DESCRIPTION = 60, 2000
+_MAX_TOTAL_KZT = Decimal("1000000000")
+templates.env.globals.update(max_name=_MAX_NAME, max_description=_MAX_DESCRIPTION)
+
+_RATE_MESSAGE = "The ZEC exchange rate is unavailable, so no invoice was created. Please try again shortly."
+
 # Shown in demo mode only, where no payment is expected. Not a real address.
 _DEMO_ADDRESS = "demo-address-do-not-pay"
 
@@ -78,6 +85,14 @@ async def wallet_unavailable(request: Request, error: zecd_client.WalletError):
     if request.url.path.startswith("/api/"):
         return JSONResponse({"error": message}, status_code=503)
     return _render(request, "error.html", {"message": message}, status_code=503)
+
+
+@app.exception_handler(RateUnavailable)
+async def rate_unavailable(request: Request, error: RateUnavailable):
+    print(f"Rate error: {error}")
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"error": _RATE_MESSAGE}, status_code=503)
+    return _render(request, "error.html", {"message": _RATE_MESSAGE}, status_code=503)
 
 
 def _wallet_message(error: zecd_client.WalletError) -> str:
@@ -114,7 +129,15 @@ async def index(request: Request):
 
 @app.get("/create", response_class=HTMLResponse)
 async def create_form(request: Request):
-    return _render(request, "create.html")
+    return _create_page(request)
+
+
+def _create_page(request: Request, form: dict | None = None, error: str | None = None,
+                 ask_total: bool = False, status_code: int = 200):
+    """The invoice form. After an error it keeps what the merchant typed."""
+    return _render(request, "create.html", {
+        "form": form or {"merchant_name": "Campus Cafe"}, "error": error, "ask_total": ask_total,
+    }, status_code=status_code)
 
 
 @app.post("/create")
@@ -123,16 +146,58 @@ async def create_invoice(
     merchant_name: str = Form(default="My Store"),
     description: str = Form(...),
     customer_name: str = Form(default=""),
+    total_kzt: str = Form(default=""),
 ):
-    # Ask the wallet first: if it is down, fail before spending AI credits.
+    merchant_name, customer_name = merchant_name.strip() or "My Store", customer_name.strip()
+    description = description.strip()
+    form = {"merchant_name": merchant_name, "customer_name": customer_name,
+            "description": description, "total_kzt": total_kzt}
+
+    def refuse(error: str, status_code: int, ask_total: bool = False):
+        return _create_page(request, form, error, ask_total or bool(total_kzt), status_code)
+
+    if max(len(merchant_name), len(customer_name)) > _MAX_NAME:
+        return refuse(f"Names can be at most {_MAX_NAME} characters.", 400)
+    if not 3 <= len(description) <= _MAX_DESCRIPTION:
+        return refuse(f"The description must be 3 to {_MAX_DESCRIPTION} characters.", 400)
+    total = None
+    if total_kzt.strip():
+        try:
+            total = Decimal("".join(total_kzt.split()))  # "1 500" is fine, "1,500" is ambiguous
+        except InvalidOperation:
+            total = Decimal("0")
+        if not (total.is_finite() and 1 <= total <= _MAX_TOTAL_KZT):
+            return refuse("Enter the total in tenge as a number, for example 1500.", 400)
+
+    # Ask for the rate and the wallet first: if either is down, fail before spending AI credits.
+    try:
+        rate = await get_zec_kzt_rate()
+    except RateUnavailable as error:
+        print(f"Rate error: {error}")
+        return refuse(_RATE_MESSAGE, 503)
     address = await _new_address()
-    if (await db.ai_account(AI_TRIAL_INVOICES)).left > 0:
-        items, ai_cost = await parse_invoice_description(description)
+    # Without AI the merchant enters the total. The app never guesses a price.
+    if total is not None:
+        items, ai_cost = [LineItem(description=description, quantity=1, unit_price_kzt=total)], 0.0
+    elif (await db.ai_account(AI_TRIAL_INVOICES)).left > 0:
+        try:
+            items, ai_cost = await parse_invoice_description(description)
+        except AiUnavailable as error:
+            print(f"AI error: {error}")
+            return refuse("The AI service is not answering, so no invoice was created. Enter the total "
+                          "yourself, or try again later.", 503, ask_total=True)
+        except InvoiceParseError as error:
+            print(f"AI error: {error}")
+            return refuse("The AI could not read the prices, so no invoice was created. Add a price to "
+                          "every item and try again, or enter the total yourself.", 422, ask_total=True)
+        if sum(item.unit_price_kzt * item.quantity for item in items) > _MAX_TOTAL_KZT:
+            return refuse("The AI read an unusually large total. Enter the total yourself.", 422, ask_total=True)
     else:
-        # No AI invoices left: the simple parser is free, and the merchant is told why.
-        items, ai_cost = _fallback_parse(description), 0.0
+        return refuse("No AI invoices are left. Enter the total yourself, or buy a pack on the dashboard.",
+                      422, ask_total=True)
     invoice = await _issue_invoice(
         address, items, merchant_name, customer_name or None, ai_cost=ai_cost, ai_used=ai_cost > 0,
+        zec_kzt_rate=rate,
     )
     return RedirectResponse(url=f"/invoice/{invoice.id}", status_code=303)
 

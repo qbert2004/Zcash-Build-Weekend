@@ -24,7 +24,14 @@ charge_listeners: list[Callable[[float], Awaitable[None]]] = []
 
 
 async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKEN) -> dict[str, Any]:
-    """Send a prompt to Overpay inference and return the parsed result."""
+    """Send a prompt to Overpay inference and return the parsed result. Raises OverpayError."""
+    try:
+        return await _infer(prompt, model, token)
+    except (httpx.HTTPError, json.JSONDecodeError) as error:
+        raise OverpayError(f"Overpay is not reachable: {error!r}") from error
+
+
+async def _infer(prompt: str, model: str, token: str) -> dict[str, Any]:
     if not token:
         raise OverpayError("OVERPAY_TOKEN is not configured")
 
@@ -64,6 +71,9 @@ async def infer(prompt: str, *, model: str = AI_MODEL, token: str = OVERPAY_TOKE
             if poll.status_code != 200:
                 continue
             data = _order(poll.json())
+            if data.get("fulfillment_status") == "rejected":
+                reason = (data.get("rejection") or {}).get("message", "no reason given")
+                raise OverpayError(f"Overpay rejected the order: {reason}")
             delivered = data.get("delivered_content")
             if delivered:
                 return await _delivered(delivered)

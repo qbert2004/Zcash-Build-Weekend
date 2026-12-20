@@ -98,7 +98,7 @@ Overpay charges for every AI call. ZecPay covers that from ZEC its users pay it:
 
 1. A new shop gets 3 AI invoices to try (`AI_TRIAL_INVOICES`).
 2. After that, it buys a pack: **100 AI invoices for 0.01 ZEC** (`AI_PACK_INVOICES`, `AI_PACK_PRICE_ZEC`). "Buy" on the dashboard opens a normal ZecPay checkout, but the address comes from **ZecPay's own wallet** (`ZECD_ZECPAY_WALLET`), not the shop's. A payment that reaches the shop's wallet buys nothing.
-3. Each invoice parsed by AI uses one AI invoice. Its receipt is written by AI once and saved, so viewing it again costs nothing. With no AI invoices left, the shop can still bill: the free simple parser is used and the invoice says so.
+3. Each invoice parsed by AI uses one AI invoice. Its receipt is written by AI once and saved, so viewing it again costs nothing. With no AI invoices left, the shop can still bill: the merchant enters the total and the invoice says it was created without AI.
 4. The app records the cost Overpay reports for every AI order (`charged_cents`). The dashboard shows **ZEC earned by ZecPay**, **dollars spent on AI**, and the average AI cost per AI invoice.
 
 Does it cover the cost? One AI invoice is 1-2 Overpay calls (parsing, and later the receipt), measured at roughly $0.0001-0.0004 each (the testnet sale above cost $0.00024 in total), so at most about $0.0008. A pack charges 0.0001 ZEC per AI invoice, which covers that whenever ZEC is above $8.
@@ -217,10 +217,10 @@ AI cost recorded for that sale: $0.000113 for parsing and $0.000128 for the rece
 - **Testnet only**: The app refuses to use a mainnet wallet. The code is unaudited.
 - **Late payments**: An invoice holds its exchange rate for 15 minutes (`INVOICE_TTL_MINUTES`). A payment the wallet saw before then counts, even if it confirms later. A payment seen after that is shown to the merchant as a late payment and is never accepted automatically; settling or refunding it is up to the merchant. "Seen" means the earliest of: when the app first noticed it (the server checks every 15 seconds), the wallet's mempool time, and its block time.
 - **No login**: Anyone who can open the site can see and create invoices. Run it on localhost only.
-- **Exchange rate**: Uses CoinGecko free API; falls back to a hardcoded estimate if the API is unavailable. Not suitable for high-precision financial settlement.
+- **Exchange rate**: Uses the CoinGecko free API. If it does not answer, a rate at most 10 minutes old is reused; otherwise no invoice is created. Not suitable for high-precision financial settlement.
 - **Single merchant**: The prototype serves one merchant. Multi-tenant support would require authentication.
 - **No refund flow**: Refund functionality is not implemented.
-- **AI fallback**: If the Overpay API is unavailable or the token is not set, the system falls back to regex-based price extraction.
+- **AI outages**: If Overpay is unavailable, or the AI finds no valid price for every item, no invoice is created. The merchant is asked to enter the total; the app never guesses a price. The AI can still misread a sale, so check the items before sharing an invoice.
 
 ## Existing Work and AI Assistance
 

@@ -82,7 +82,7 @@
     </div>
 
     {% if invoice.kind == "sale" and not invoice.ai_cost_cents %}
-    <p class="small">Parsed without AI: no AI invoices were left, or the AI was unavailable. Check the items.</p>
+    <p class="small">Created without AI: the merchant entered the total, or an earlier invoice was issued again.</p>
     {% endif %}
     {% if invoice.ai_cost_cents > 0 %}
     <p class="small ai-cost">AI inference cost: ${{ "%.4f" | format(invoice.ai_cost_cents / 100) }}</p>
