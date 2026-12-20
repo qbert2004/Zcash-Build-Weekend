@@ -1,0 +1,8 @@
+<section class="card"><h2>Pay as the {{ me }}</h2>
+  <form method="post" action="/demo/pay" class="fields">
+    <label for="to">To</label><input id="to" name="address" list="known" placeholder="Pick a recipient or paste an address" spellcheck="false" autocomplete="off" required>
+    <datalist id="known">{% for r in recipients %}<option value="{{ r.address }}">{{ r.label }}</option>{% endfor %}{% if demo.stranger and demo.stranger not in known %}<option value="{{ demo.stranger }}">A new test address, nobody approved it</option>{% endif %}</datalist>
+    <label for="amount">Amount, ZEC</label><input id="amount" name="amount" inputmode="decimal" placeholder="0.25" autocomplete="off" required>
+    <label for="memo">What is it for?</label><input id="memo" name="memo" maxlength="120" autocomplete="off">
+    <button>Create and sign</button>
+  </form></section>

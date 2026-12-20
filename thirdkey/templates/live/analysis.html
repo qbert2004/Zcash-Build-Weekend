@@ -1,0 +1,16 @@
+{% import "parts.html" as ui %}
+<h1>AI analysis</h1>
+<p class="lead">AI reads the payments and tells the two people what looks strange and what to ask. It can warn, but it can never approve a payment or change a limit.</p>
+<section class="card" {% if analysing %}data-busy{% endif %} aria-live="polite"><div class="head"><h2>What AI sees</h2>
+  {% if analyst_on %}<form method="post" action="/analysis"><button {% if analysing or not decisions %}disabled{% endif %}>{{ "Reading the payments…" if analysing else "Analyse payments" }}</button></form>{% endif %}</div>
+  {% if not analyst_on %}<p>AI is switched off in the settings. The facts below are counted by code.</p>
+  {% elif not report %}<p>{{ "No report yet." if decisions else "There are no payments to read yet." }} AI also writes one by itself after a refused payment.</p>
+  {% elif report.error %}<p class="no">The AI service did not answer at {{ report["at"]|when }}, so there is no report. The facts below are counted by code and do not need AI.</p>
+  {% else %}<p class="summary">{{ report.summary }}</p>
+  {% if not findings %}<p>Nothing strange in the last {{ report.read }} payments.</p>{% endif %}
+  <ol class="findings">{% for f in findings %}<li><span class="chip {{ {'high': 'due', 'medium': 'open'}.get(f.level, '') }}">{{ f.level|capitalize }}</span>
+    <div><b>{{ f.title }}</b><p>{{ f.why }}</p>{% if f.next %}<p class="next">{{ f.next }}</p>{% endif %}{{ ui.about(f.payments) }}</div></li>{% endfor %}</ol>
+  <small>{{ report["at"]|when }}, {{ report.read }} payments read by {{ report.model or "the AI" }}{% if report.cost_cents %}, cost {{ "%.4f"|format(report.cost_cents / 100) }} USD{% endif %}. AI can be wrong.</small>{% endif %}</section>
+<section class="card"><h2>Counted by code, last 7 days</h2>
+  {% if not facts %}<p>Nothing unusual.</p>{% endif %}
+  <ol class="findings plainly">{% for f in facts %}<li><div><b>{{ f.text }}</b>{{ ui.about(f.payments) }}</div></li>{% endfor %}</ol></section>

@@ -56,8 +56,14 @@ def zafe_command() -> list[str]:
 
 
 DEMO_SHOP = os.getenv("THIRDKEY_DEMO_SHOP", "")
+DEMO_STRANGER = os.getenv("THIRDKEY_DEMO_STRANGER", "")
+# Which Zafe member is which person: director=<id>,accountant=<id>
+DEMO_MEMBERS = dict(m.split("=", 1) for m in os.getenv("THIRDKEY_DEMO_MEMBERS", "").split(",") if "=" in m)
 # Only the exact word "off" turns the AI review off.
-AI_ON = os.getenv("THIRDKEY_AI", "on").strip().lower() != "off"
+# on: AI checks every payment and writes reports. reports: it only writes reports. off: no AI.
+AI_MODE = os.getenv("THIRDKEY_AI", "on").strip().lower()
+if AI_MODE not in ("on", "reports", "off"):
+    raise SystemExit("THIRDKEY_AI must be on, reports or off")
 DB_PATH = os.getenv("THIRDKEY_DB", "thirdkey.sqlite")
 COOLDOWN_SECONDS = float(os.getenv("THIRDKEY_COOLDOWN_HOURS", "24")) * 3600
 POLL_SECONDS = float(os.getenv("THIRDKEY_POLL_SECONDS", "5"))

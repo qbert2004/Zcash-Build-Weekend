@@ -9,7 +9,11 @@ step "1. The key is not paid for: it refuses 0.6 ZEC and signs only its own fee,
 P=$(propose accountant "$GOOD" 60000000 "Invoice 100"); m accountant approve "$P" >/dev/null; key tick; stopped "$P"
 m director reject "$P" >/dev/null
 P=$(propose accountant "$LIVE_FEE" 5000000 "ThirdKey, 30 days"); m accountant approve "$P" >/dev/null; key tick
-sends "$P"; tail -1 "$LIVE_WORK/out"; mine
+sends "$P"; tail -1 "$LIVE_WORK/out"
+# Zafe already calls it Broadcast, but a thief could report that without sending anything.
+m director proposals | grep "^$P" | grep Broadcast; key tick
+key report | grep "days: -" || { echo "FAIL: the fee counted before it was in a block"; exit 1; }
+mine; key tick; key report | grep "days: 30"
 
 step "2. Normal payment, 0.6 ZEC: accountant + ThirdKey"
 P=$(propose accountant "$GOOD" 60000000 "Invoice 101"); m accountant approve "$P" >/dev/null

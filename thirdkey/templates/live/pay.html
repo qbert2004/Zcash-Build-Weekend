@@ -1,0 +1,5 @@
+{% import "parts.html" as ui %}
+<h1>New payment</h1>
+<p class="lead">A payment inside the rules goes out at once with ThirdKey’s signature. Anything else waits for the other person. In real life each person signs in their own Zafe wallet. This demo runs both wallets here with real keys, so switch person on the left to play both.</p>
+{{ ui.approvals(open, me, run.running) }}
+{% if run.manual %}{{ ui.screen(run, usage, limits, days_ahead) }}{% endif %}

@@ -1,10 +1,13 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from fastapi.testclient import TestClient
 
 from thirdkey.policy import Fee, Limits, Payment, Proposal
 from thirdkey.service import Service
-from thirdkey.store import Store
-from thirdkey.web import create_app
+from thirdkey.store import NotAllowed, Store
+from thirdkey.web import SESSION_SECONDS, create_app
 
 CODES = {"director": "director-code-1", "accountant": "accountant-code-2"}
 
@@ -106,3 +109,71 @@ def test_error_is_shown_on_the_page_the_form_came_from(world):
 def test_foreign_host_name_is_rejected(world):
     _, app, _ = world
     assert TestClient(app, base_url="http://evil.example").get("/").status_code == 400
+
+
+def test_order_from_another_site_is_rejected(world):
+    store, _, person = world
+    c = person("director")
+    for origin in ("http://evil.example", "http://testserver:3000", "null"):
+        assert c.post("/freeze", headers={"origin": origin}).status_code == 403
+    assert not store.frozen()
+    c.post("/freeze", headers={"origin": "http://testserver"})
+    assert store.frozen()
+
+
+def test_pages_cannot_be_framed_cached_or_run_foreign_scripts(world):
+    _, _, person = world
+    c = person("director")
+    for path in ("/", "/login", "/app/overview"):
+        r = c.get(path)
+        assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+        assert r.headers["x-frame-options"] == "DENY" and r.headers["cache-control"] == "no-store"
+        assert " style=" not in r.text and "<script>" not in r.text and " onclick" not in r.text
+
+
+def test_session_ends_on_the_server_too(world, monkeypatch):
+    _, _, person = world
+    c = person("director")
+    assert c.get("/app/overview", headers={"X-Part": "1"}).status_code == 200
+    later = time.monotonic() + SESSION_SECONDS + 1
+    monkeypatch.setattr("thirdkey.web.time.monotonic", lambda: later)
+    assert c.get("/app/overview", headers={"X-Part": "1"}).status_code == 401
+
+
+def test_code_cannot_be_guessed_in_parallel(world):
+    _, app, _ = world
+    start = time.monotonic()
+    with ThreadPoolExecutor(3) as pool:
+        with TestClient(app) as c:
+            codes = list(pool.map(lambda i: c.post("/login", data={"code": f"guess-{i}"}).status_code, range(3)))
+    assert codes == [403] * 3 and time.monotonic() - start >= 3
+
+
+def test_request_can_be_declined_and_recipient_removed(world):
+    store, _, person = world
+    accountant, director = person("accountant"), person("director")
+    accountant.post("/recipients", data={"address": "u1evil", "label": "New supplier"})
+    director.post("/requests/1/decline")
+    assert store.snapshot()["requests"] == [] and store.snapshot()["recipients"] == []
+    accountant.post("/recipients", data={"address": "u1good", "label": "Supplier"})
+    rid = store.snapshot()["requests"][0]["id"]
+    director.post(f"/requests/{rid}/confirm")
+    accountant.post("/recipients/remove", data={"address": "u1good"})
+    assert store.snapshot()["recipients"] == []
+    log = director.get("/app/log").text
+    assert "Director declined to add New supplier" in log and "Accountant removed Supplier" in log
+
+
+def test_second_person_cannot_be_tricked_by_the_name(world):
+    store, _, _ = world
+    store.confirm(store.ask("recipient", "director", "u1good", "Print shop"), "accountant")
+    for address, label in [("u1evil", "print SHOP"), ("u1evil", "Shop \u202eevil"), ("u1 evil", "Shop"), ("u1<b>", "Shop")]:
+        with pytest.raises(NotAllowed):
+            store.ask("recipient", "accountant", address, label)
+    store.ask("recipient", "accountant", "u1new", "Shop")
+    with pytest.raises(NotAllowed):
+        store.ask("recipient", "accountant", "u1new", "Shop again")
+    for i in range(19):
+        store.ask("recipient", "accountant", f"u1x{i}", f"Shop {i}")
+    with pytest.raises(NotAllowed):
+        store.ask("recipient", "accountant", "u1last", "Last")

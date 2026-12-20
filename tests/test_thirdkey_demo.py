@@ -9,7 +9,7 @@ from thirdkey.demo import Demo
 from thirdkey.policy import DAY, Fee, Limits, Payment, Proposal
 from thirdkey.service import Service
 from thirdkey.store import Store
-from thirdkey.web import create_app, outcome
+from thirdkey.web import create_app, outcome, still_open
 
 CODES = {"director": "director-code-1", "accountant": "accountant-code-2"}
 SHOP, FEE = "u1shop" + "a" * 40, "u1fee" + "b" * 40
@@ -68,8 +68,8 @@ def test_typed_payment_never_reaches_a_shell_as_text(lab):
     memo = "$(rm -rf /); `id` ‘hi’"
     client.post("/demo/pay", data={"address": SHOP, "amount": "0,25", "memo": memo})
     finish(demo)
-    scenario, address, zat, coded = script.with_name(script.name + ".args").read_text().split("\n")
-    assert (scenario, address, zat) == ("custom", SHOP, "25000000")
+    scenario, who, address, zat, coded = script.with_name(script.name + ".args").read_text().split("\n")
+    assert (scenario, who, address, zat) == ("create", "accountant", SHOP, "25000000")
     assert base64.b64decode(coded).decode() == memo and coded.isascii() and "$" not in coded
 
 
@@ -101,7 +101,7 @@ def test_offline_vault_is_reported(tmp_path):
 def test_demo_clock_ends_the_waiting_period_and_the_day(lab, tmp_path):
     store, _, client, _ = lab
     for address in (SHOP, FEE):
-        store.confirm(store.ask("recipient", "director", address, "x"), "accountant")
+        store.confirm(store.ask("recipient", "director", address, address[:5]), "accountant")
     fee = Proposal("b" * 32, "x", (Payment(FEE, 5),))
     assert "Recipient is new" in store.check(fee)[0]
     client.post("/demo/enter/director")
@@ -116,10 +116,95 @@ def test_demo_clock_ends_the_waiting_period_and_the_day(lab, tmp_path):
 
 def test_outcome_tells_what_the_vault_did():
     signed, refused = {"proposal_id": "1", "verdict": "signed"}, {"proposal_id": "1", "verdict": "refused"}
-    seen = lambda status: {"1": {"status": status, "signatures": 1}}
+    seen = lambda status: {"1": {"status": status, "signatures": 1, "block": 7}}
+    assert outcome(signed, {"1": {"status": "Broadcast", "signatures": 2, "block": None}})[1].startswith("Sent")
     assert outcome(signed, seen("Broadcast"))[1] == "Paid"
     assert outcome(refused, seen("Broadcast"))[1] == "Paid by the two people"
     assert outcome(refused, seen("Open"))[1] == "Waiting, 1 of 2 signatures"
     assert outcome(refused, {"1": {"status": "Approved", "signatures": 2}})[1].startswith("Both")
     assert outcome(refused, seen("Rejected"))[0] == "closed"
     assert outcome(signed, {}) is None
+
+
+class Vault:
+    """What the key's Zafe member reports: one payment, created and signed by the director."""
+    def __init__(self, **changes):
+        self.network = {PID: {"status": "Open", "signatures": 1, "author": "d1", "approved": ["d1"],
+                              "declined": ["bot"], **changes}}
+
+
+@pytest.fixture
+def pair(lab):
+    """A refused payment of the director that the accountant can approve."""
+    store, _, _, script = lab
+    store.decide(Proposal(PID, "d1", (Payment("u1evil", 5, "<b>Equipment</b>"),)))
+    demo = Demo([sys.executable, str(script)], SHOP, {"director": "d1", "accountant": "a1"})
+    service = Service(store, Vault(), None)
+    client = TestClient(create_app(store, service, CODES, demo=demo))
+    args = lambda: script.with_name(script.name + ".args").read_text().split("\n")
+    return store, demo, client, args
+
+
+def test_second_person_sees_the_whole_payment_and_approves_it(pair):
+    _, demo, client, args = pair
+    client.post("/demo/enter/accountant")
+    for page in ("pay", "overview"):
+        text = client.get(f"/app/{page}").text
+        assert "Needs your approval" in text and "u1evil" in text and "asked by the director" in text
+        assert "Recipient is not on the approved list" in text and "<b>Equipment</b>" not in text
+    client.post(f"/demo/payments/{PID}/approve")
+    finish(demo)
+    assert args() == ["approve", "accountant", PID]
+    assert "Needs your approval" not in client.get("/app/pay").text, "a finished payment is not offered again"
+    assert client.post(f"/demo/payments/{PID}/approve").status_code == 400
+
+
+def test_one_person_cannot_give_both_signatures(pair):
+    _, demo, client, args = pair
+    client.post("/demo/enter/director")
+    page = client.get("/app/pay").text
+    assert "Waiting for the other person" in page and "/approve" not in page and "Cancel payment" in page
+    assert client.post(f"/demo/payments/{PID}/approve").status_code == 400 and not demo.title
+    client.post(f"/demo/payments/{PID}/decline")
+    finish(demo)
+    assert args() == ["cancel", "director", PID]
+
+
+def test_second_person_can_decline(pair):
+    _, demo, client, args = pair
+    client.post("/demo/enter/accountant")
+    client.post(f"/demo/payments/{PID}/decline")
+    finish(demo)
+    assert args() == ["decline", "accountant", PID]
+
+
+def test_payment_answers_need_sign_in_and_a_known_payment(pair):
+    _, demo, client, _ = pair
+    client.post(f"/demo/payments/{PID}/approve")
+    client.post("/demo/enter/accountant")
+    for pid, word in (("b" * 32, "approve"), (PID, "send"), ("--home", "approve"), (PID, "cancel")):
+        assert client.post(f"/demo/payments/{pid}/{word}").status_code == 400
+    assert not demo.title
+
+
+@pytest.mark.parametrize("changes", [{"status": "Broadcast"}, {"status": "Rejected"}, {"signatures": 2}])
+def test_closed_payments_are_not_offered(changes):
+    decision = {"proposal_id": PID, "verdict": "refused"}
+    demo = Demo([], "", {"director": "d1", "accountant": "a1"})
+    assert still_open([decision], Vault(**changes).network, demo) == []
+    assert still_open([decision], Vault().network, demo)[0]["votes"] == {"director": "yes", "accountant": ""}
+
+
+def test_address_of_a_real_wallet_is_explained(tmp_path):
+    shop, stranger, real = "uregtest1shop" + "a" * 40, "uregtest1new" + "a" * 40, "u1real" + "a" * 40
+    store = Store(tmp_path / "n.sqlite", Limits(100, 150, 400, 150, 10))
+    demo = Demo([str(tmp_path / "missing")], shop, {}, stranger)
+    client = TestClient(create_app(store, Service(store, None, None), CODES, demo=demo))
+    client.post("/demo/enter/director")
+    assert f'value="{stranger}"' in client.get("/app/pay").text
+    for path, data in (("/demo/pay", {"address": real, "amount": "0.1"}), ("/recipients", {"address": real, "label": "Me"})):
+        page = client.post(path, data=data)
+        assert page.status_code == 400 and "They start with uregtest1" in page.text
+    assert not demo.title and store.snapshot()["requests"] == []
+    client.post("/recipients", data={"address": stranger, "label": "New supplier"})
+    assert len(store.snapshot()["requests"]) == 1

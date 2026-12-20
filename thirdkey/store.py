@@ -6,6 +6,7 @@ import hashlib
 import json
 import sqlite3
 import time
+import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -13,6 +14,7 @@ from typing import Iterator
 from thirdkey.policy import DAY, WEEK, Fee, Limits, Proposal, Usage, violations, zec
 
 PEOPLE = ("director", "accountant")
+MAX_OPEN_REQUESTS = 20
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS recipients(
@@ -30,6 +32,8 @@ CREATE TABLE IF NOT EXISTS requests(
     asked_by TEXT NOT NULL, confirmed_by TEXT, at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS fees(
     proposal_id TEXT PRIMARY KEY, amount_zat INTEGER NOT NULL, paid_until REAL NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS reports(
+    id INTEGER PRIMARY KEY, at REAL NOT NULL, asked_by TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(
     seq INTEGER PRIMARY KEY, at REAL NOT NULL, event TEXT NOT NULL,
@@ -43,6 +47,11 @@ class NotAllowed(Exception):
 
 def _digest(prev: str, at: float, event: str, data: str) -> str:
     return hashlib.sha256(json.dumps([prev, at, event, data]).encode()).hexdigest()
+
+
+def _plain(label: str) -> str:
+    """The same name written in another case or with look-alike forms is the same name."""
+    return unicodedata.normalize("NFKC", label).casefold()
 
 
 class Store:
@@ -195,6 +204,35 @@ class Store:
             ).fetchone()
             return row["verdict"] if row else None
 
+    def may_sign(self, proposal: Proposal) -> bool:
+        """A reserved payment waits for a retry. Freezing or removing the recipient stops it."""
+        with self._db() as db:
+            known = {r["address"] for r in db.execute("SELECT address FROM recipients")}
+            return not self._frozen(db) and all(p.address in known for p in proposal.payments)
+
+    def reviews_today(self) -> int:
+        """Paid AI checks in the last 24 hours, whatever they answered."""
+        with self._db() as db:
+            return db.execute(
+                "SELECT COUNT(*) n FROM decisions WHERE ai NOT IN ('{}', '{\"off\": true}') AND at > ?",
+                (self.now() - DAY,)).fetchone()["n"]
+
+    def reports_today(self) -> int:
+        with self._db() as db:
+            return db.execute("SELECT COUNT(*) n FROM reports WHERE at > ?", (self.now() - DAY,)).fetchone()["n"]
+
+    def save_report(self, asked_by: str, body: dict) -> None:
+        with self._write() as db:
+            db.execute("INSERT INTO reports(at, asked_by, body) VALUES(?,?,?)",
+                       (self.now(), asked_by, json.dumps(body, ensure_ascii=False)))
+            if "error" not in body:
+                self._log(db, "analysed", {"by": asked_by, "findings": len(body["findings"])}, self.now())
+
+    def last_report(self) -> dict | None:
+        with self._db() as db:
+            r = db.execute("SELECT * FROM reports ORDER BY id DESC LIMIT 1").fetchone()
+            return {**json.loads(r["body"]), "at": r["at"], "asked_by": r["asked_by"]} if r else None
+
     def frozen(self) -> bool:
         with self._db() as db:
             return self._frozen(db)
@@ -222,14 +260,29 @@ class Store:
 
     def ask(self, kind: str, who: str, address: str = "", label: str = "") -> int:
         self._person(who)
-        if kind == "recipient" and not (address and label):
-            raise NotAllowed("A recipient needs an address and a name")
+        if kind == "recipient":
+            if not (address and label):
+                raise NotAllowed("A recipient needs an address and a name")
+            if not (address.isascii() and address.isalnum() and len(address) <= 600):
+                raise NotAllowed("This is not a Zcash address")
+            # Invisible characters could make the second person see something else.
+            if not label.isprintable():
+                raise NotAllowed("The name has hidden characters")
         now = self.now()
         with self._write() as db:
-            if address and db.execute(
-                "SELECT 1 FROM recipients WHERE address=?", (address,)
-            ).fetchone():
-                raise NotAllowed("This recipient is already approved")
+            waiting = db.execute("SELECT * FROM requests WHERE confirmed_by IS NULL").fetchall()
+            if len(waiting) >= MAX_OPEN_REQUESTS:
+                raise NotAllowed("Too many open requests, answer them first")
+            if any(r["kind"] == kind and r["address"] == address for r in waiting):
+                raise NotAllowed("This is already waiting for the second person")
+            if kind == "unfreeze" and not self._frozen(db):
+                raise NotAllowed("The key is already on")
+            if kind == "recipient":
+                known = db.execute("SELECT * FROM recipients").fetchall()
+                if any(r["address"] == address for r in known):
+                    raise NotAllowed("This recipient is already approved")
+                if any(_plain(r["label"]) == _plain(label) for r in [*known, *waiting]):
+                    raise NotAllowed("This name is already used for another address")
             rid = db.execute(
                 "INSERT INTO requests(kind,address,label,asked_by,at) VALUES(?,?,?,?,?)",
                 (kind, address, label, who, now),
@@ -258,6 +311,27 @@ class Store:
             else:
                 db.execute("INSERT OR REPLACE INTO settings VALUES('frozen','0')")
             self._log(db, f"{r['kind']}_confirmed", {"id": request_id, "by": who}, now)
+
+    def decline(self, request_id: int, who: str) -> None:
+        """Either person can drop a request, because that only keeps the key stricter."""
+        self._person(who)
+        with self._write() as db:
+            r = db.execute(
+                "SELECT * FROM requests WHERE id=? AND confirmed_by IS NULL", (request_id,)).fetchone()
+            if not r:
+                raise NotAllowed("No such open request")
+            db.execute("DELETE FROM requests WHERE id=?", (request_id,))
+            self._log(db, f"{r['kind']}_declined", {"id": request_id, "by": who, "label": r["label"]}, self.now())
+
+    def remove(self, address: str, who: str) -> None:
+        """One person is enough to stop paying a recipient. Bringing it back takes two and the wait."""
+        self._person(who)
+        with self._write() as db:
+            r = db.execute("SELECT label FROM recipients WHERE address=?", (address,)).fetchone()
+            if not r:
+                raise NotAllowed("No such recipient")
+            db.execute("DELETE FROM recipients WHERE address=?", (address,))
+            self._log(db, "recipient_removed", {"by": who, "label": r["label"]}, self.now())
 
     def snapshot(self, now: float | None = None) -> dict:
         now = self.now() if now is None else now

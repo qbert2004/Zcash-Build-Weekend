@@ -41,24 +41,29 @@ class ZafeSigner:
         return proposal_id
 
     def proposals(self) -> tuple[list[Proposal], list[Proposal]]:
-        """Return (waiting for signatures, already sent to the network)."""
+        """Return (waiting for signatures, already in a block).
+
+        Zafe calls a payment Broadcast as soon as a member reports the signed transaction, even if it
+        never reached the network, so only a block counts as paid.
+        """
         rows = json.loads(self._run("proposals", "--json"))
         self.network = {
             self._checked(r["id"]): {"status": r["status"], "signatures": len(r.get("approvals", [])),
-                                     "txid": r.get("txid")}
+                                     "txid": r.get("txid"), "block": r.get("mined_height"), "author": r["author"],
+                                     "approved": r.get("approvals", []), "declined": r.get("rejections", [])}
             for r in rows
         }
 
-        def pick(*statuses: str) -> list[Proposal]:
+        def pick(*statuses: str, mined: bool = False) -> list[Proposal]:
             return [
                 Proposal(
                     self._checked(r["id"]), r["author"],
                     tuple(Payment(p["address"], p["amount_zat"], p["memo"]) for p in r["payments"]),
                 )
                 for r in sorted(rows, key=lambda r: r["created_at"])
-                if r["status"] in statuses
+                if r["status"] in statuses and (not mined or r.get("mined_height"))
             ]
-        return pick("Open", "Approved"), pick("Broadcast")
+        return pick("Open", "Approved"), pick("Broadcast", mined=True)
 
     def balance(self) -> dict[str, int]:
         """Read the vault's balance and the chain height from the bot's own wallet."""

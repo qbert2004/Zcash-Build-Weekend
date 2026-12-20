@@ -17,6 +17,8 @@ THIRDKEY_FEE=0.05
 THIRDKEY_AI=${DEMO_AI:-on}
 THIRDKEY_DEMO="${BRIDGE}bash $HERE/scenario.sh $LIVE_WORK"
 THIRDKEY_DEMO_SHOP=$GOOD
+THIRDKEY_DEMO_STRANGER=$EVIL
+THIRDKEY_DEMO_MEMBERS=director=$(sed -n 's/^identity //p' "$LIVE_WORK/i-director"),accountant=$(sed -n 's/^identity //p' "$LIVE_WORK/i-accountant")
 THIRDKEY_COOLDOWN_HOURS=24
 THIRDKEY_POLL_SECONDS=2
 ENV

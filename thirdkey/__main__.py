@@ -17,9 +17,10 @@ from thirdkey.store import Store
 from thirdkey.web import create_app
 
 store = Store(config.DB_PATH, config.limits(), config.COOLDOWN_SECONDS, config.fee())
-service = Service(store, ZafeSigner(config.zafe_command()), infer_with_backup if config.AI_ON else None)
+service = Service(store, ZafeSigner(config.zafe_command()), infer_with_backup if config.AI_MODE == "on" else None,
+                  infer_with_backup if config.AI_MODE != "off" else None)
 command = config.demo_command()
-demo = Demo(command, config.DEMO_SHOP) if command else None
+demo = Demo(command, config.DEMO_SHOP, config.DEMO_MEMBERS, config.DEMO_STRANGER) if command else None
 print("ThirdKey is at http://127.0.0.1:8010", flush=True)
 uvicorn.run(create_app(store, service, config.codes(), config.POLL_SECONDS, demo),
-            host="127.0.0.1", port=8010, log_level="warning")
+            host="127.0.0.1", port=8010, log_level="warning", server_header=False)

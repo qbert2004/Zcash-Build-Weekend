@@ -14,7 +14,9 @@ async function refresh() {
       if (r.ok) {
         const html = await r.text();
         if (!pressing && html !== shown) {
+          const open = [...live.querySelectorAll("details")].map((d) => d.open);
           if (shown !== null) live.innerHTML = html;
+          live.querySelectorAll("details").forEach((d, i) => { if (open[i]) d.open = true; });
           shown = html;
           const steps = live.querySelector(".steps");
           if (steps) steps.scrollTop = steps.scrollHeight;

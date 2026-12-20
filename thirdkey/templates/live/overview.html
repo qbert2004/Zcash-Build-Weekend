@@ -5,7 +5,8 @@
   <small>{% if balance %}Block {{ balance.height }}, read by the key itself{% endif %}</small></section>
   <section class="card meters">{{ ui.meter("Signed in 24 hours", usage.day_zat, limits.daily_zat) }}{{ ui.meter("Signed in 7 days", usage.week_zat, limits.weekly_zat) }}</section></div>
 {{ ui.waiting(requests, me) }}
+{% if demo %}{{ ui.approvals(open, me, run.running) }}{% endif %}
 <section class="card"><h2>Latest payments</h2>
-  {% if not decisions %}<p class="note">No payments yet. {% if demo %}Start one in the <a href="/app/demo">Attack lab</a>.{% else %}Propose one in Zafe and it will appear here.{% endif %}</p>{% endif %}
+  {% if not decisions %}<p class="note">No payments yet. {% if demo %}Set up the vault in the <a href="/app/demo">Attack lab</a> first.{% else %}Propose one in Zafe and it will appear here.{% endif %}</p>{% endif %}
   <ol class="decisions">{% for d in decisions[:5] %}{{ ui.payment(d) }}{% endfor %}</ol>
   {% if decisions|length > 5 %}<p><a href="/app/payments">All {{ decisions|length }} payments</a></p>{% endif %}</section>

@@ -99,6 +99,22 @@ def test_freeze_stops_a_retry(store):
     assert signer.signed == []
 
 
+def test_removing_the_recipient_stops_a_retry(store):
+    signer = FakeSigner(pay(A))
+    signer.broken.add(A)
+    tick(store, signer, FakeAI())
+    signer.broken.clear()
+    store.remove("good", "director")
+    tick(store, signer, FakeAI())
+    assert signer.signed == [] and "not on the approved list" in store.check(pay(B))[0]
+
+
+def test_a_thief_cannot_order_paid_ai_checks_without_end(store):
+    signer, ai = FakeSigner(*[pay(f"{i:032x}", zat=1) for i in range(40)]), FakeAI(suspicious=True)
+    tick(store, signer, ai)
+    assert ai.calls == 3 * LIMITS.payments_per_day and signer.signed == [] and len(signer.refused) == 40
+
+
 def test_one_broken_proposal_does_not_block_the_next(store):
     signer = FakeSigner(pay(A), pay(B))
     signer.broken.add(A)
@@ -116,11 +132,13 @@ def test_zafe_output_is_parsed(tmp_path):
     rows = [{"id": B, "status": "Open", "author": "x", "created_at": 2, "payments": []},
             {"id": A, "status": "Open", "author": "x", "created_at": 1,
              "payments": [{"address": "u1", "amount_zat": 5, "memo": "чай"}]},
-            {"id": C, "status": "Broadcast", "author": "x", "created_at": 0, "payments": []}]
+            {"id": C, "status": "Broadcast", "author": "x", "created_at": 0, "payments": [], "mined_height": 7},
+            {"id": "d" * 32, "status": "Broadcast", "author": "x", "created_at": 0, "payments": []}]
     z = fake_zafe(tmp_path, f"print(json.dumps({rows!r}))")
     got, sent = z.proposals()
     assert [p.id for p in got] == [A, B] and got[0].payments == (Payment("u1", 5, "чай"),)
-    assert [p.id for p in sent] == [C]
+    assert [p.id for p in sent] == [C], "a payment that is not in a block is not paid"
+    assert z.network["d" * 32]["block"] is None and z.network[C]["block"] == 7
 
 
 def test_approval_without_signature_is_an_error(tmp_path):

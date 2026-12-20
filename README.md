@@ -26,9 +26,30 @@ ThirdKey is the third member of a 2-of-3 vault:
 3. **AI** then looks for what rules miss: pressure, a purpose that does not fit the recipient, one payment
    split into parts. It can only turn a yes into a no.
 4. ThirdKey reserves the amount in its ledger and then signs its FROST share, or refuses with a reason.
+5. After a refusal, or when someone presses **Analyse payments**, AI reads the whole history and writes a short
+   report for the two people: what looks strange, why, and what to ask before they approve. Code counts the facts
+   for it (splitting, smaller tries after a refusal, unusual amounts), and those are shown even without AI.
 
-Adding a recipient takes two people and starts a 24-hour wait. Either person can freeze the key at once.
-Turning it back on takes both.
+Adding a recipient takes two people and starts a 24-hour wait. Either person alone can freeze the key, decline
+a request or remove a recipient. Turning the key back on takes both.
+
+### The exact rules
+
+ThirdKey signs only if **every** line is true. The numbers are defaults and can be changed in the settings.
+
+| Rule | Default |
+|---|---|
+| The key is not frozen | |
+| The key's fee is paid (the fee itself is the only exception) | 0.05 ZEC for 30 days |
+| Every recipient is on the approved list | |
+| The waiting period of the recipient is over | 24 hours |
+| This payment, all recipients together | up to 1 ZEC |
+| All payments signed in the last 24 hours, with this one | up to 1.5 ZEC |
+| Payments to this recipient in the last 24 hours, with this one | up to 1.5 ZEC |
+| All payments signed in the last 7 days, with this one | up to 5 ZEC |
+| Number of payments in the last 24 hours | up to 10 |
+| AI answered and found nothing suspicious (unless switched off) | |
+| Zafe checks the transaction itself: same recipients, amounts and memos, standard network fee, change back to the vault | |
 
 ## The website
 
@@ -36,8 +57,10 @@ Turning it back on takes both.
 |---|---|
 | Public page | What the key does, what a thief gets, the price |
 | Overview | Shielded balance read by the key itself, how much of the limits is used, latest payments |
+| New payment | Demo vault only: create a payment as one person, then approve or decline it as the other, as in the Zafe app |
 | Payments | Every decision with its reason, what became of the payment, the transaction id |
 | Recipients | Approved addresses. One person asks, the other confirms |
+| AI analysis | The AI report with the payments it is about, and the facts counted by code |
 | Rules and fee | Limits, AI state, paid until |
 | Activity log | Hash-chained list of every action |
 | Attack lab | Demo vault only: run ordinary payments and attacks with a button and watch each key sign or refuse |
@@ -47,7 +70,7 @@ Turning it back on takes both.
 ## Paid in ZEC
 
 The vault pays for its third key from its own shielded balance. ThirdKey reads the vault through its own
-member, so it sees the fee payment on the chain by itself and extends the paid period. No account, card or
+member, so it sees the fee payment in a block by itself and extends the paid period. No account, card or
 invoice is involved.
 
 If the fee is overdue, the key signs nothing except the fee. The two people can still pay together, so the
@@ -81,7 +104,7 @@ working. With the key frozen, director and accountant still paid 2 ZEC themselve
 |---|---|
 | Zcash and FROST | Privacy, and that no single share can spend |
 | ThirdKey's code | Recipients, limits, waiting period, freeze |
-| AI | Nothing is enforced. It can only add a refusal |
+| AI | Nothing is enforced. It can only add a refusal or warn the two people |
 
 ## Run it
 
@@ -113,35 +136,56 @@ python -m thirdkey demo-data/demo.env   # website at http://127.0.0.1:8010
 ```
 
 Open the website and choose **Try to rob the test vault**. The attack lab walks through the setup, then every
-button starts a real payment on the local chain. A script presses the director's and the accountant's buttons
-in their Zafe members. The keys, signatures and shielded transactions are real. **Skip 24 hours** moves
+button starts a real payment on the local chain. On **New payment** you do it by hand: create a payment as the
+accountant, switch to the director and approve or decline it. In real use each person does this in their own
+Zafe app and the website never holds their keys. In the demo it passes your click to their Zafe members on the
+same computer. The keys, signatures and shielded transactions are real. **Skip 24 hours** moves
 ThirdKey's own clock so you do not have to wait for the cooling-off period, and the move is written to the
 activity log.
 
 In a demo vault you choose a person without a code, so one viewer can play both. With any other settings the
-sign-in codes are required and the attack lab, the clock and the one-click sign-in do not exist.
+sign-in codes are required and the new payment page, the attack lab, the clock and the one-click sign-in do not
+exist.
 
-Start the demo with `DEMO_AI=off` to use the coded rules only. The panel then says so, and so does every
-decision.
+`DEMO_AI` chooses what AI does in the demo: `on` (default) checks every payment and writes reports, `reports`
+only writes reports while payments go by the coded rules, `off` sends nothing to Overpay. The panel says when
+AI does not check payments, and so does every decision.
 
-`scripts/eval_ai.py` measures the AI reviewer on 12 labelled payments with real Overpay credits.
+`scripts/eval_ai.py` measures the AI reviewer on 12 labelled payments and the reports on 4 labelled histories,
+with real Overpay credits.
 
 ## Privacy and security
 
 - The AI never receives addresses. Emails, phone numbers and long keys are cut from memos. Recipient names,
   amounts and the rest of the memo **are** sent to Overpay, so do not put personal names there.
-- No AI answer means no signature. The two people decide. `THIRDKEY_AI=off` is a separate, visible choice:
-  coded rules only, nothing sent to Overpay.
+- No AI answer means no signature. The two people decide. `THIRDKEY_AI=reports` and `THIRDKEY_AI=off` are
+  separate, visible choices: payments then go by coded rules only, and with `off` nothing is sent to Overpay.
+- An AI report cannot sign, approve or change a limit. A finding that does not point to a real payment is
+  dropped, so the AI cannot invent one. Unapproved addresses reach it only as "unapproved address 1".
 - The amount is reserved before signing, so a crash cannot leave a signature uncounted.
+- A payment cannot be swapped after approval. Zafe keeps it under its hash and rejects a second payment with the
+  same id.
+- The website accepts orders only from its own pages, cannot be framed, runs no foreign scripts, and lets people
+  guess a sign-in code once per second in total.
+- Names with hidden characters and names already used for another address are rejected, so the second person
+  sees what they approve.
+- AI checks are capped at 30 per 24 hours by default, and reports at 20, so a thief cannot run up the bill.
 - Memos are untrusted text. A memo that fools the AI still meets the same limits.
 - The audit log is hash-chained, so a later edit shows up in the panel.
 
 ## Limitations
 
-- **The AI reviewer's accuracy is not measured yet.** On 20 December 2026 Overpay rejected every inference
-  order we placed with `upstream_unavailable`, on three models from different vendors, and charged nothing. What we did confirm live is the failure
-  path: without an AI answer the payment was refused.
+- **The AI's accuracy is not measured yet, for payment checks or for reports.** On 20 December 2026 Overpay
+  rejected every inference order we placed with `upstream_unavailable`, on models from eight vendors, and charged
+  nothing. The code around the AI is covered by tests with a stand-in model. What we did confirm live is the
+  failure path: without an AI answer the payment was refused, and the report page says that the AI did not answer.
 - Experimental and unaudited, like the Zafe code under it. Tested on regtest only. Do not use real funds.
+- **Known vulnerabilities in libraries.** On 20 December 2026 we checked every library against the
+  [OSV database](https://osv.dev). The installed Python libraries of the website had none (only the `pip`
+  installer did). The pinned `zafe` program links 16 Rust libraries with open advisories (two only say
+  "unmaintained"), for example
+  `rustls-webpki` (RUSTSEC-2026-0382), `serde_json` (RUSTSEC-2026-0650) and `libsqlite3-sys` (CVE-2026-119375).
+  We did not change Zafe's versions. They must be updated before any real use.
 - If the accountant **and** the ThirdKey machine are both stolen, the attacker has two shares and no rule
   helps. Keep ThirdKey on its own machine.
 - A stolen accountant can still send up to the limit to an already approved recipient.
@@ -153,8 +197,8 @@ decision.
 ## Business model
 
 A company pays a monthly fee in ZEC for a hosted third key (0.05 ZEC for 30 days in the demo, both are
-settings). The running cost is mostly the AI review. It runs only on payments that already passed every rule,
-so blocked attempts cost nothing, and the number of payments per day is capped. Overpay reports the charge for
+settings). The running cost is mostly AI. Payment checks run only on payments that already passed every rule.
+Reports also run after a refusal. Both are capped per day. Overpay reports the charge for
 each answer and ThirdKey stores it with the decision. On 19 December ZecPay, with the same client
 and default model, paid about $0.0001 per AI call ([details](docs/ZECPAY.md)). ThirdKey's prompt is longer and
 its cost is not measured yet, so the fee is an example and not a calculated price.

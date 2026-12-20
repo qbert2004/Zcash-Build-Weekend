@@ -16,12 +16,5 @@
   {% for id, s in scenarios.items() if s[2] == side and (id != "fee" or fee) %}<li><div><b>{{ s[0] }}</b><p>{{ s[1] }}</p></div>
   <form method="post" action="/demo/run/{{ id }}"><button {% if run.running %}disabled{% endif %}>{{ "Try it" if side == "thief" else "Run" }}</button></form></li>{% endfor %}</ul></section>{% endfor %}
   </div>
-  <section class="card screen" {% if run.running %}data-busy{% endif %} aria-live="polite">
-    {% if run.title %}<h2>{{ run.title }}</h2>{% else %}<h2>Nothing is running</h2><p>Pick a scenario. You will see each key sign or refuse here.</p>{% endif %}
-    <div class="plate">{% for id, name in (("director", "Director"), ("accountant", "Accountant"), ("thirdkey", "ThirdKey")) %}{% set s = run["keys"][id] %}<span class="{{ s }}"><svg aria-hidden="true"><use href="#key"/></svg>{{ name }}<small>{{ {"yes": "signed", "no": "refused", "busy": "checking"}.get(s, "not used") }}</small></span>{% endfor %}</div>
-    {% if run.title and not run.running and not run.failed %}<p class="result {{ 'stopped' if run.blocked else 'went' }}">{% if run.blocked and run.paid %}{{ run.paid }} small payments went out, then the limit stopped the other {{ run.blocked }}.{% elif run.blocked %}Stopped. No money moved.{% elif run["keys"].thirdkey == "no" %}Paid by the two people. ThirdKey could not stop them.{% else %}Paid.{% endif %}</p>{% endif %}
-    {% if run.steps %}<ol class="steps">{% for kind, text in run.steps %}<li class="{{ kind }}">{% if kind == "paid" %}Sent to the network <code title="{{ text }}">{{ text|short }}</code>{% else %}{{ text }}{% endif %}</li>{% endfor %}</ol>{% endif %}
-    <div class="today">{{ ui.meter("Signed by ThirdKey in 24 hours", usage.day_zat, limits.daily_zat) }}
-    <form method="post" action="/demo/clock"><button class="quiet" {% if run.running %}disabled{% endif %}>Skip 24 hours</button></form></div>
-    {% if days_ahead %}<small>The demo clock is {{ days_ahead }} {{ "day" if days_ahead == 1 else "days" }} ahead, so dates in the panel are too.</small>{% endif %}
-  </section></div>
+  {{ ui.screen(run, usage, limits, days_ahead) }}</div>
+<p class="lead">Want to try your own numbers? Make a payment on the <a href="/app/pay">New payment</a> page, then switch person and approve or decline it.</p>

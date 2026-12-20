@@ -49,7 +49,7 @@ start_vault() {
   ZAFE_RELAY_LISTEN=127.0.0.1:$((48797 + OFFSET)) ZAFE_RELAY_DB="$LIVE_WORK/relay.sqlite" "$ZAFE_DIR/target/debug/zafe-relay" > "$LIVE_WORK/relay.log" 2>&1 &
   RELAY_PID=$!
   for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/$((48797 + OFFSET))) 2>/dev/null && break; sleep 0.2; done
-  for w in director accountant bot; do m $w init >/dev/null; done
+  for w in director accountant bot; do m $w init > "$LIVE_WORK/i-$w"; done
   INV=$(m director vault create --name Treasury --threshold 2 --members 3)
   m accountant vault join "$INV" >/dev/null; m bot vault join "$INV" >/dev/null; m director vault seal >/dev/null
   pids=(); for w in director accountant bot; do m $w vault members --wait > "$LIVE_WORK/w-$w" & pids+=($!); done
