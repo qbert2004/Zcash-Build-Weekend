@@ -1,5 +1,11 @@
 {% import "parts.html" as ui %}
 <h1>New payment</h1>
-<p class="lead">A payment inside the rules goes out at once with ThirdKey’s signature. Anything else waits for the other person. In real life each person signs in their own Zafe wallet. This demo runs both wallets here with real keys, so switch person on the left to play both.</p>
+{% set room = [limits.per_payment_zat, limits.daily_zat - usage.day_zat, limits.weekly_zat - usage.week_zat]|min %}
+<div class="ways"><section class="card"><h2>Goes out at once</h2>
+  {% if frozen or (fee and paid_until <= now) or room <= 0 %}<p>Nothing right now: {{ "the key is frozen" if frozen else "ThirdKey waits for its fee" if fee and paid_until <= now else "the limit is used up" }}.</p>
+  {% else %}<p>Up to <b>{{ room|zec }}</b> to an approved recipient. ThirdKey is the second signature, so the {{ other }} does not have to confirm.</p>{% endif %}</section>
+<section class="card"><h2>Needs the {{ other }}</h2>
+  <p>A bigger payment, or a new address. It stays here until the {{ other }} signs in and presses <b>Approve</b>.</p></section></div>
+{% if second_tab %}<p class="lead">Both of you on this computer? <a href="{{ second_tab }}" target="_blank" rel="noopener">Open the {{ other }} in a second tab</a>. In real life each person signs in their own Zafe wallet. This demo runs both wallets here, with real keys.</p>{% endif %}
 {{ ui.approvals(open, me, run.running) }}
 {% if run.manual %}{{ ui.screen(run, usage, limits, days_ahead) }}{% endif %}

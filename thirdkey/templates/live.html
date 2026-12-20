@@ -7,4 +7,6 @@
   {% if frozen %}<form method="post" action="/unfreeze"><button>Ask to turn on</button></form>
   {% else %}<form method="post" action="/freeze"><button class="stop">Freeze now</button></form>{% endif %}
 </section>
+{% set pays = open|rejectattr("stuck")|rejectattr("votes." ~ me, "equalto", "yes")|list|length if page not in ("overview", "pay") else 0 %}{% set asks = requests|rejectattr("asked_by", "equalto", me)|list|length if page not in ("overview", "recipients") else 0 %}
+{% if pays or asks %}<p class="todo"><b>{{ other|capitalize }} is waiting for you:</b> {{ (pays + asks) }} {{ "thing needs" if pays + asks == 1 else "things need" }} your answer. <a href="/app/overview">Open</a></p>{% endif %}
 {% include "live/" ~ page ~ ".html" %}

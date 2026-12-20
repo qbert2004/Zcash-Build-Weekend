@@ -18,6 +18,8 @@ ThirdKey is the third member of a 2-of-3 vault:
 | Director + accountant | Any payment. ThirdKey cannot block the two people |
 | ThirdKey alone | Nothing. One share cannot spend |
 
+It is for small companies, clubs and funds that keep ZEC together and have no security team.
+
 ## What it does
 
 1. Someone proposes a payment in the vault.
@@ -66,7 +68,7 @@ ThirdKey signs only if **every** line is true. The numbers are defaults and can 
 | Payments to this recipient in the last 24 hours, with this one | up to 1.5 ZEC |
 | All payments signed in the last 7 days, with this one | up to 5 ZEC |
 | Number of payments in the last 24 hours | up to 10 |
-| AI answered and found nothing suspicious (unless switched off) | |
+| AI answered and found nothing suspicious (unless switched off; the key's own due fee is not sent to AI) | |
 | Zafe checks the transaction itself: same recipients, amounts and memos, standard network fee, change back to the vault | |
 
 ## The website
@@ -132,7 +134,7 @@ Needs Python 3.12 and, for the live parts, Linux or WSL with Rust and
 
 ```bash
 pip install -r requirements.txt pytest
-pytest                              # unit tests, no network
+pytest                              # unit tests, no network, expect "272 passed"
 cp .env.example .env                # add OVERPAY_TOKEN
 ```
 
@@ -149,7 +151,7 @@ cargo build --locked -p zafe-core --example vault_address --example attacker_add
 Then, with `ZAFE_DIR` set to that folder and `THS` to the `ths` program:
 
 ```bash
-bash scripts/live/live_test.sh      # automatic, about two minutes
+bash scripts/live/live_test.sh      # automatic, about two minutes, ends with LIVE_TEST_OK
 bash scripts/live/demo.sh           # starts a vault with 20 test ZEC, then in a second terminal:
 python -m thirdkey demo-data/demo.env   # website at http://127.0.0.1:8010
 ```
@@ -162,29 +164,37 @@ same computer. The keys, signatures and shielded transactions are real. **Skip 2
 ThirdKey's own clock so you do not have to wait for the cooling-off period, and the move is written to the
 activity log.
 
-In a demo vault you choose a person without a code, so one viewer can play both. With any other settings the
-sign-in codes are required and the new payment page, the attack lab, the clock and the one-click sign-in do not
-exist.
+Each person creates an own password on the first visit. In a demo vault you can also look around without one, so one
+viewer can play both people. After a person creates a password, only the password opens that account. One browser keeps
+one sign-in per host name, so to work as two people at once open `http://127.0.0.1:8010` for one and
+`http://localhost:8010` for the other.
 
-`DEMO_AI` chooses what AI does in the demo: `on` (default) checks every payment, reads letters and writes reports,
-`reports` only reads letters and writes reports while payments go by the coded rules, `off` sends nothing to Overpay. The panel says when
-AI does not check payments, and so does every decision.
+With any other settings the first visit needs a code from the settings file, and the new payment page, the attack lab,
+the clock and the entrance without a password do not exist.
+
+`DEMO_AI` chooses what AI does in the demo: `reports` (default) reads letters and writes reports while payments go by
+the coded rules, `on` also checks every payment, `off` sends nothing to Overpay. The panel says when AI does not check
+payments, and so does every decision. The demo works without an Overpay token: the pages then say that AI did not
+answer. With `on` and no answer from AI, ThirdKey refuses every payment on purpose, except its own due fee.
 
 `scripts/eval_ai.py` measures AI on 16 labelled letters, 12 payments and 4 histories, with real Overpay credits.
-`scripts/eval_ai.py code` runs the letters without AI. Code alone stopped 3 of the 8 fraud letters and raised no
-alarm on the 8 honest ones. The other 5 frauds are only in the words, which is the job of the AI.
+`scripts/eval_ai.py code` runs the letters without AI. We ran the whole set three times on 20 December 2026, on two computers, with
+`deepseek/deepseek-v4.1-flash`, names and amounts hidden as in real use:
 
-Result of one run through Overpay on 20 December 2026 (model `deepseek/deepseek-v4.1-flash`):
-
-| What was checked | Fraud caught | False alarms |
+| | Fraud caught | Honest ones stopped by mistake |
 |---|---|---|
 | Letters, code only | 3 of 8 | 0 of 8 |
-| Letters, code and AI | 8 of 8 | 0 of 8 |
-| Payments, AI | 6 of 6 | 0 of 6 |
-| Histories, AI reports | 3 of 3 | 0 of 1 |
+| Letters, code and AI, each of three runs | 8 of 8 | 0 of 8 |
+| Payments, AI, first run | 6 of 6 | 0 of 6 |
+| Payments, AI, second run | 6 of 6 | 1 of 6, an ordinary office rent |
+| Payments, AI, run on another computer | 6 of 6 | 0 of 6 |
 
-We wrote all the examples ourselves and the set is small, so this shows the idea and is not a benchmark. In one
-history the report named the right payment but also two ordinary ones next to it.
+4 of the 8 honest letters come from new suppliers, and those get "check first" from code with or without AI. We wrote
+all examples ourselves and there are few of them, so this shows that the idea works and is not a benchmark.
+
+We also ran a live vault with `DEMO_AI=on`. AI passed an ordinary invoice, which was then paid, and refused a payment
+that met every rule but said "do not tell the director". It also refused the key's own first fee, which left the key
+locked, so now code alone decides about a fee that is due.
 
 ## Overpay
 
@@ -198,8 +208,9 @@ through one client, `app/overpay_client.py`. ThirdKey tries two backup models if
 | ThirdKey, `thirdkey/analyst.py` | Reads the payment history and reports what looks strange. It cannot pay or change rules | The page shows the facts counted by code and says that the AI did not answer |
 | ZecPay AI, `app/ai_service.py` | Turns a typed sale into an invoice, writes the receipt text | The merchant enters the total. No price is guessed |
 
-Both parts got real paid answers through this client: ZecPay AI on 19 and 20 December 2026, ThirdKey on 20 December.
-For most of 20 December Overpay rejected every order, so we also saw both parts handle an outage.
+On 19 December 2026 ZecPay AI got three paid answers through this client, for $0.00036 in total. On 20 December
+ThirdKey used it for the checks under [Run it](#run-it). For most of that day Overpay rejected every order, see
+[Limitations](#limitations).
 
 ## Privacy and security
 
@@ -212,7 +223,8 @@ For most of 20 December Overpay rejected every order, so we also saw both parts 
   they are compared to each other. A name written in small letters is not recognised. For letters the person sees the
   text first and can hide more.
 - A pasted letter is kept in memory only. The database gets the result and the unknown addresses, not the text.
-- No AI answer means no signature. The two people decide. `THIRDKEY_AI=reports` and `THIRDKEY_AI=off` are
+- When AI checks payments, no answer means no signature, and the two people decide. The only exception is the key's
+  own fee while it is due: exactly the set amount to the set address. `THIRDKEY_AI=reports` and `THIRDKEY_AI=off` are
   separate, visible choices: payments then go by coded rules only, and with `off` nothing is sent to Overpay.
 - An AI report cannot sign, approve or change a limit. A finding that does not point to a real payment is
   dropped, so the AI cannot invent one. Unapproved addresses reach it only as "unapproved address 1".
@@ -222,7 +234,10 @@ For most of 20 December Overpay rejected every order, so we also saw both parts 
 - A payment cannot be swapped after approval. Zafe keeps it under its hash and rejects a second payment with the
   same id.
 - The website accepts orders only from its own pages, cannot be framed, runs no foreign scripts, and lets people
-  guess a sign-in code once per second in total.
+  guess a password once per second in total.
+- Director and accountant have separate passwords, stored as salted scrypt hashes. The first code from the settings
+  stops working when its owner creates a password, so the person who runs the server does not know the passwords.
+  Creating a password ends older sessions of that person, and it is written to the activity log with every sign-in.
 - Names with hidden characters and names already used for another address are rejected, so the second person
   sees what they approve.
 - AI checks are capped at 30 per 24 hours by default, and reports at 20 and letters at 30, so a thief cannot run up the bill.
@@ -231,10 +246,12 @@ For most of 20 December Overpay rejected every order, so we also saw both parts 
 
 ## Limitations
 
-- **The AI was measured only on our own small set of examples**, in one run (see the table above). Real fraud can look
-  different, so the coded limits stay in force whatever the AI says.
-- **The AI depends on Overpay.** For most of 20 December 2026 it rejected every order with `upstream_unavailable` and
-  charged nothing. Without an AI answer the payment was refused, and the report page said that the AI did not answer.
+- **The AI is measured only on our own small set of examples**, see [Run it](#run-it). It can be wrong in both
+  directions, and the same payment can get a different answer next time. One live report also called an ordinary
+  invoice unusual. A real company would have to measure it on its own history first.
+- **The AI depends on one service.** On 20 December 2026 Overpay rejected our orders with `upstream_unavailable` for
+  hours, on models from eight vendors, and charged nothing. It worked again at 20:28 Astana time. During that time
+  ThirdKey refused payments that needed an AI check, and the pages said that the AI did not answer.
 - Experimental and unaudited, like the Zafe code under it. Tested on regtest only. Do not use real funds.
 - **Known vulnerabilities in libraries.** On 20 December 2026 we checked every library against the
   [OSV database](https://osv.dev). The installed Python libraries of the website had none (only the `pip`
@@ -248,17 +265,18 @@ For most of 20 December Overpay rejected every order, so we also saw both parts 
 - A refused payment holds its notes until the author cancels it, the director refuses it too, or it expires
   (7 days by default). A stolen account can use this to tie up funds, but not to take them.
 - Someone with full access to the ThirdKey machine can rewrite the whole audit log.
-- The panel has two fixed codes, no accounts, and listens on this computer only.
+- The panel has exactly two accounts, no second factor, and listens on this computer only. There is no page to change
+  or reset a password yet: the person who runs the server deletes its row from the `passwords` table.
 
 ## Business model
 
 A company pays a monthly fee in ZEC for a hosted third key (0.05 ZEC for 30 days in the demo, both are
 settings). The running cost is mostly AI. Payment checks run only on payments that already passed every rule.
 Reports also run after a refusal, and a letter is read when a person asks for it. All are capped per day. Overpay reports the charge for
-each answer and ThirdKey stores it with the decision. On 19 December ZecPay, with the same client
-and default model, paid about $0.0001 per AI call ([details](docs/ZECPAY.md)). ThirdKey's 12 payment checks cost
-$0.0021 in total, under $0.0002 each. Letters and reports are not priced yet, so the fee is an example and not a
-calculated price.
+each answer and ThirdKey stores it with the decision. On 20 December we paid on average $0.0002 for a payment check
+(24 checks), up to $0.0008 for a letter (2 letters) and up to $0.0056 for a report (3 reports). At these prices a vault
+with 5 payment checks, 2 letters and 1 report every day costs about $0.25 in 30 days. Hosting and support are not
+counted, so the fee is an example and not a calculated price.
 
 ## Existing work and AI assistance
 
@@ -291,5 +309,7 @@ What the team decided and did:
 | Amirkhan Zhanbosynov | ThirdKey: rules, signer, website and attack lab; first version of ZecPay AI |
 | Akberen Boribek | Demo and submission |
 | Islam Mukhambetkali | User testing |
+| Repository | https://github.com/qbert2004/Zcash-Build-Weekend |
+| Application URL | Not applicable: the demo runs on your own computer, because it uses a local test chain |
 | Demo video | *add Telegram link* |
 | Commit | *add the full hash in the submission form* |

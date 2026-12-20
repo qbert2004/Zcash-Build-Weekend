@@ -4,7 +4,7 @@
   <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="28" height="28">ThirdKey</a>
   <nav>{% for id, name in pages.items() %}<a href="/app/{{ id }}"{% if id == page %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</nav>
   <div class="person"><small>You are the</small>
-  {% if demo %}<div class="switch">{% for role in ("director", "accountant") %}<form method="post" action="/demo/enter/{{ role }}"><button{% if role == me %} aria-pressed="true"{% endif %}>{{ role|capitalize }}</button></form>{% endfor %}</div>
+  {% if demo and me not in has_password %}<div class="switch">{% for role in ("director", "accountant") %}<form method="post" action="/demo/enter/{{ role }}"><button{% if role == me %} aria-pressed="true"{% endif %}>{{ role|capitalize }}</button></form>{% endfor %}</div>
   {% else %}<b>{{ me|capitalize }}</b>{% endif %}
   <form method="post" action="/logout"><button class="link">Sign out</button></form></div>
 </aside>

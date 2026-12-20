@@ -118,8 +118,9 @@ class Service:
     async def _handle(self, proposal: Proposal) -> None:
         verdict = self.store.verdict(proposal.id)
         if verdict is None:
-            concerns, ai = [], {} if self.infer else {"off": True}
-            if self.infer and not self.store.check(proposal):
+            ask = self.infer and not self.store.is_due_fee(proposal)
+            concerns, ai = [], {} if ask else {"off": True}
+            if ask and not self.store.check(proposal):
                 # Every AI check costs money, so a thief must not be able to ask for them without end.
                 if self.store.reviews_today() >= 3 * self.store.limits.payments_per_day:
                     concerns = ["Too many AI reviews in 24 hours, two people must decide"]
